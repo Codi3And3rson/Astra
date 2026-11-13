@@ -170,6 +170,7 @@ context.invoke=async(name,args)=>{
  if(name==='approve_and_run')return new Promise((resolve,reject)=>{approveResolve=resolve;approveReject=reject;});
  if(name==='cancel_terminal')return {requested:true};
  if(name==='revoke'){snapshot.tasks.find(t=>t.proposal.id===args.id).state='revoked';return {revoked:true};}
+ if(name==='propose_terminal'){const t=makeTask('created','');t.proposal.content=args.request;snapshot.tasks.push(t);return t;}
  if(name==='tool_propose'){const t=makeTask('created','');t.proposal.content=args.content;snapshot.tasks.push(t);return t;}
  throw Error('Unexpected mutation '+name);
 };
@@ -188,7 +189,7 @@ calls=[];running=click('flow-run','first');await new Promise(setImmediate);first
 assert.match(element('#app').innerHTML,/Stop this task/);await click('flow-stop','first');assert.equal(calls.find(c=>c.name==='cancel_terminal').args.id,'first');
 first.state='completed';first.receipt=JSON.stringify({stdout:'expected result <script>bad()</script>',stderr:'',exit:0,elapsed_ms:263});approveResolve({});await running;
 assert.match(element('#app').innerHTML,/expected result &lt;script&gt;/);assert.doesNotMatch(element('#app').innerHTML,/<script>bad/);
-assert.match(element('#app').innerHTML,/Finished/);assert.doesNotMatch(element('#app').innerHTML,/data-action="flow-run"/);
+assert.match(element('#app').innerHTML,/Execution completed \(task unverified\)/);assert.doesNotMatch(element('#app').innerHTML,/data-action="flow-run"/);
 await click('flow-open','second');calls=[];await click('flow-withdraw','second');assert.equal(calls.length,0);assert.match(element('#overlay').innerHTML,/Withdraw permission/);
 await click('flow-withdraw-confirm','second');assert.equal(calls.find(c=>c.name==='revoke').args.id,'second');assert.equal(second.state,'revoked');assert.match(element('#app').innerHTML,/Permission withdrawn/);
 assert.doesNotMatch(element('#app').innerHTML,/data-action="flow-run"/);

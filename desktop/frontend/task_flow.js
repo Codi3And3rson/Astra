@@ -16,7 +16,7 @@ export function statusOf(t){
  if(t.state==='outcome_unknown')return 'Stopped — outcome not confirmed';
  if(r.cancelled)return 'Stopped';
  if(r.timed_out)return 'Time limit reached';
- return ({proposed:'Waiting for your permission',approved:'Permission granted',started:'Running',completed:receiptOf(t).task_succeeded===true?'Succeeded (verified)':'Execution completed (task unverified)',failed:"Couldn't finish",revoked:'Revoked'})[t.state]||t.state;
+ return ({proposed:'Waiting for your permission',approved:'Permission granted',started:'Running',completed:t.proposal.action==='terminal'?(receiptOf(t).task_succeeded===true?'Succeeded (verified)':'Execution completed (task unverified)'):'Finished',failed:"Couldn't finish",revoked:'Revoked'})[t.state]||t.state;
 }
 export function taskList(ts){return ts.length?ts.map(t=>`<button class="flow-task" data-action="flow-open" data-id="${esc(t.proposal.id)}"><strong>${esc(titleOf(t))}</strong><span>${esc(statusOf(t))}</span><small>${esc(t.proposal.action==='terminal'?requestOf(t)?.directory||'':t.proposal.action)} · ${esc(t.proposal.id.slice(-8))}</small></button>`).join(''):'<p>No tasks here yet.</p>';}
 export function taskPage(t,{busy=false,message='',error='',tasks=[]}={}){

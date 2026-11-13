@@ -29,6 +29,10 @@ r=run('terminal',{'shell':'powershell','directory':str(FIX),'timeout_seconds':10
 receipt=json.loads(r['receipt']);assert receipt['exit']==7 and 'PS-OK' in receipt['stdout'] and 'value = 2' in receipt['stdout'],receipt
 r=run('terminal',{'shell':'cmd','directory':str(FIX),'timeout_seconds':10,'command':'type sample.py'})
 assert 'value = 2' in json.loads(r['receipt'])['stdout']
+target=FIX/'new project'
+r=run('terminal',{'shell':'powershell','directory':str(FIX),'timeout_seconds':10,
+ 'command':"New-Item -ItemType Directory -Path 'new project' -ErrorAction Stop | Out-Null",'verify_directory':str(target)})
+assert r['state']=='completed' and json.loads(r['receipt'])['task_succeeded'] and target.is_dir(),r
 run('project_revoke',{'project':PREFIX})
 run('project_read',{'project':PREFIX,'path':'sample.py'},expected=1)
 run('terminal',{'shell':'cmd','directory':str(FIX),'timeout_seconds':10,'command':'type sample.py'},expected=1)
