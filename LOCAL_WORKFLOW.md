@@ -114,19 +114,30 @@ Snapshots intentionally share immutable `data/assets` rather than duplicate
 multi-gigabyte models. Original model copies also remain preserved. There is no
 automatic garbage collection of releases, builds, snapshots or evidence.
 
-## Optional hosted private remote
+## Private GitHub remote
 
-Everyday work is offline. `local-backup` is already a real private bare Git
-remote on this machine; use `backup-git` after commits. A same-disk remote is not
-a disaster-recovery backup; copy it and the separately protected data to your
-normal backup storage.
+`origin` is `https://github.com/Codi3And3rson/Astra.git`, verified private.
+The default branch is `codex/local-workflow`. Both source branches and all
+preservation/verification tags were pushed without rewriting history.
 
-The saved GitHub CLI token was invalid at audit, so no hosted repository was
-created. After authenticating, create a private repository under your chosen
-account and add it as `origin`; do not replace `local-backup`. Review tracked
-files before the first hosted push. Never commit credentials to make Git work.
-Source development and all release operations remain independent of GitHub.
-`tools/Publish-PrivateRemote.ps1 -Repository OWNER/NAME` prepares that private
-hosted remote after authentication. Git commits currently use the explicitly
-local identity `Astra local development <astra@localhost>`; set this repository's
-Git author identity to your preference before publishing future commits.
+After reviewing and committing source changes, publish when online:
+
+```powershell
+git push origin HEAD
+git push origin --tags
+```
+
+Everyday development, tests, launches, promotion and rollback remain offline.
+`local-backup` is the separate owner-private bare Git remote on this machine;
+use `backup-git` after commits. A same-disk remote is not a disaster-recovery
+backup; include it and the separately protected data in your normal backups.
+
+Runtime data, credentials, model weights, build output and raw acceptance
+evidence are excluded from source Git and were not uploaded. Review tracked
+files before pushing; `.gitignore` does not remove already committed data.
+GitHub authentication is stored through the GitHub CLI credential integration,
+not in this repository. The earlier expired login was repaired before publishing.
+
+Git commits currently use the explicitly local identity
+`Astra local development <astra@localhost>`; set this repository's Git author
+identity to your preference for future commits.
