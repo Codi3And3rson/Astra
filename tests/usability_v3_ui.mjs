@@ -241,3 +241,8 @@ console.log('PASS: clearing drafts cancels pending debounce, waits for in-flight
 
 assert.match(vm.runInContext("views.tasks()",context), /My tasks/);
 console.log('PASS: dedicated task list available without model setup or capability navigation.');
+
+modal=false;
+handlers.keydown({key:'9',ctrlKey:true,preventDefault(){}});
+assert.equal(s.view,'settings');
+console.log('PASS: advertised ninth workspace shortcut opens Settings.');
