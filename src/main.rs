@@ -622,7 +622,7 @@ fn run() -> Result<()> {
             println!("{}",serde_json::to_string_pretty(&rt.submit(p)?)?);
         }
         "terminal-propose" => {
-            let request = terminal::Request::parse(arg(&args, 4)?)?;
+            let request = terminal::prepare(arg(&args, 4)?)?;
             let p = Proposal { version: 1, id: arg(&args, 3)?.into(), action: "terminal".into(), content: serde_json::to_string(&request)?, source: "owner-input".into() };
             println!("{}", serde_json::to_string_pretty(&rt.submit(p)?)?);
         }

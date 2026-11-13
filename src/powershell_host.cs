@@ -39,7 +39,7 @@ static class Program {
                 bool allowed = GetTokenInformation(token, 29, out container, 4, out size) && container != 0;
                 CloseHandle(token);
                 if (!allowed) throw new Exception("PowerShell host requires AppContainer");
-                if (args.Length != 1 || args[0].Length > 3000) throw new Exception("invalid request");
+                if (args.Length != 2 || args[0].Length > 3000) throw new Exception("invalid request");
                 var host = new Host();
                 using (var runspace = RunspaceFactory.CreateRunspace(host)) {
                     runspace.Open();
@@ -51,12 +51,24 @@ static class Program {
                         ps.AddScript(args[0]);
                         var results = new PSDataCollection<PSObject>();
                         results.DataAdded += delegate { foreach (var item in results.ReadAll()) output.WriteLine(item); };
-                        ps.Streams.Error.DataAdded += delegate { foreach (var item in ps.Streams.Error.ReadAll()) errors.WriteLine(item); };
+                        bool hadErrors = false;
+                        ps.Streams.Error.DataAdded += delegate { hadErrors = true; foreach (var item in ps.Streams.Error.ReadAll()) errors.WriteLine(item); };
                         ps.Streams.Warning.DataAdded += delegate { foreach (var item in ps.Streams.Warning.ReadAll()) errors.WriteLine(item); };
                         ps.Streams.Information.DataAdded += delegate { foreach (var item in ps.Streams.Information.ReadAll()) output.WriteLine(item.MessageData); };
                         var input = new PSDataCollection<PSObject>(); input.Complete();
                         ps.EndInvoke(ps.BeginInvoke<PSObject, PSObject>(input, results));
-                        return host.ExitCode != 0 ? host.ExitCode : ps.HadErrors ? 1 : 0;
+                        if (host.ExitCode != 0) return host.ExitCode;
+                        if (hadErrors || ps.HadErrors) return 1;
+                        if (!String.IsNullOrEmpty(args[1])) {
+                            try {
+                                if ((File.GetAttributes(args[1]) & FileAttributes.Directory) == 0)
+                                    throw new IOException("Target is not a directory");
+                            } catch (Exception e) {
+                                errors.WriteLine("Directory verification failed within AppContainer for " + args[1] + ": " + e.Message);
+                                return 1;
+                            }
+                        }
+                        return 0;
                     }
                 }
             } catch (Exception e) { errors.WriteLine(e.ToString()); return 1; }

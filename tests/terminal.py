@@ -104,6 +104,36 @@ call('recover')
 assert call('status', t['proposal']['id'])['state'] == 'outcome_unknown'
 results.append('interrupted terminal is never reconciled using note output or automatically retried')
 
+# PowerShell errors remain failures even when later statements succeed or exit zero.
+for suffix, command in [('invalid-ps', 'NotAnAstraCommand; Write-Output done'),
+                        ('nonterminating', "Write-Error 'denied'; exit 0"),
+                        ('access-ps', f"Get-Content -LiteralPath '{private}'; Write-Output done")]:
+    task = propose(suffix, command, shell='powershell')
+    call('approve', task['proposal']['id'])
+    result = call('run', task['proposal']['id'])
+    receipt = json.loads(result['receipt'])
+    assert result['state'] == 'failed' and receipt['exit'] != 0 and not receipt['task_succeeded'], result
+
+# Authorized verification is inside the same sandbox, never an owner-side read.
+for suffix, target, expected in [('verify-readable', 'C:\\Windows', 'completed'),
+                                  ('verify-private', str(private.parent), 'failed'),
+                                  ('verify-missing', 'C:\\Windows\\astra-nonexistent-folder', 'failed')]:
+    task = propose(suffix, 'Write-Output done', shell='powershell', verify_directory=target)
+    call('approve', task['proposal']['id'])
+    result = call('run', task['proposal']['id'])
+    assert result['state'] == expected, result
+    assert json.loads(result['receipt'])['task_succeeded'] == (expected == 'completed')
+
+# Translation resolves the actual owner Desktop but does not grant it any ACLs.
+for text in ['Create a desktop folder called new project.', 'Create a desktop folder called: new project.']:
+    task = propose('natural-' + str(time.time_ns()), text, shell='powershell')
+    request = json.loads(task['proposal']['content'])
+    assert request['command'].startswith('New-Item -ItemType Directory -Path '), request
+    assert request['verify_directory'].endswith('new project'), request
+    assert task['state'] == 'proposed' and task['approval_expires'] == 0
+    # Deliberately do not approve or mutate the real Desktop from a regression.
+results.append('natural-language translation; PowerShell errors; sandbox verification; false-success prevention')
+
 (PROJECT / 'evidence/terminal-acceptance.json').write_text(json.dumps({'tests': results, 'status': 'PASS',
     'scope': 'cmd built-ins; PowerShell unavailable; no project directory enrollment', 'root': str(ROOT)}, indent=2))
 print(json.dumps(results, indent=2))

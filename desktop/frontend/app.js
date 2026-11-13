@@ -107,7 +107,7 @@ document.addEventListener('click',async e=>{const el=e.target.closest('[data-act
   if(flowCreating)return;
   const form=document.querySelector('#flow-form');if(!form.reportValidity())return;
   const content=JSON.stringify({shell:document.querySelector('#flow-shell').value,command:document.querySelector('#flow-command').value,directory:document.querySelector('#flow-directory').value,timeout_seconds:Number(document.querySelector('#flow-timeout').value)});
-  flowCreating=true;el.disabled=true;try{const made=await invoke('tool_propose',{action:'terminal',content});const created=made.proposal?.id;if(!created)throw Error('No task identity returned; refresh before trying again.');await refresh();openTask(created);}catch(error){document.querySelector('#flow-form-error').textContent=String(error);el.disabled=false;}finally{flowCreating=false;}
+  flowCreating=true;el.disabled=true;try{const made=await invoke('propose_terminal',{request:content});const created=made.proposal?.id;if(!created)throw Error('No task identity returned; refresh before trying again.');await refresh();openTask(created);}catch(error){document.querySelector('#flow-form-error').textContent=String(error);el.disabled=false;}finally{flowCreating=false;}
  }
  else if(a==='flow-run'&&t){
   if(flowBusy)return;flowBusy=id;flowMessage='Review the Windows confirmation. Choose No to leave this task unexecuted.';flowError='';render();

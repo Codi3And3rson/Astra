@@ -10,6 +10,8 @@ pub struct Request {
     pub command: String,
     pub directory: String,
     pub timeout_seconds: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub verify_directory: Option<String>,
 }
 impl Request {
     pub fn parse(content: &str) -> Result<Self> {
@@ -19,6 +21,9 @@ impl Request {
         // No project ACL grants yet. These are already platform-readable locations.
         ensure!(Path::new(&r.directory).is_absolute() && !Path::new(&r.directory).components().any(|c| matches!(c,std::path::Component::ParentDir|std::path::Component::CurDir)), "absolute normalized working directory required");
         ensure!((1..=60).contains(&r.timeout_seconds), "deadline must be 1..60 seconds");
+        if let Some(path) = &r.verify_directory {
+            ensure!(r.shell == "powershell" && Path::new(path).is_absolute() && !path.contains('\0'), "invalid verification target");
+        }
         Ok(r)
     }
 }
@@ -29,7 +34,7 @@ pub fn execute(rt: &mut Runtime, task: &Task) -> Result<Task> {
         let request = Request::parse(&task.proposal.content)?;
         let _directory_locks = sandbox::lock_tree(Path::new(&request.directory))?;
         let (binary, args) = if request.shell == "powershell" {
-            (rt.root.join("bin/astra-powershell.exe"), vec![request.command])
+            (rt.root.join("bin/astra-powershell.exe"), vec![request.command.clone(), request.verify_directory.clone().unwrap_or_default()])
         } else {
             (PathBuf::from("C:\\Windows\\System32\\cmd.exe"), vec!["/d".into(), "/s".into(), "/c".into(), request.command])
         };
@@ -50,7 +55,10 @@ pub fn execute(rt: &mut Runtime, task: &Task) -> Result<Task> {
         let outcome = result?;
         let output_limit = exceeded.load(std::sync::atomic::Ordering::Relaxed);
         Ok(serde_json::json!({"operation":id,"request_digest":task.digest,
-            "executor":"windows-appcontainer", "exit":outcome.exit,
+            "executor":"windows-appcontainer",
+            "verification_target":request.verify_directory,
+            "task_succeeded":request.verify_directory.is_some() && outcome.exit == 0 && !outcome.timed_out && !outcome.cancelled && !output_limit,
+            "execution_completed":!outcome.timed_out && !outcome.cancelled, "exit":outcome.exit,
             "timed_out":outcome.timed_out,"cancelled":outcome.cancelled,
             "output_limit":output_limit,"elapsed_ms":outcome.elapsed_ms,
             "peak_process_memory_bytes":outcome.peak_process_memory_bytes,
@@ -62,6 +70,7 @@ pub fn execute(rt: &mut Runtime, task: &Task) -> Result<Task> {
         Ok(receipt) => {
             let state = if receipt["cancelled"] == true { "cancelled" }
                 else if receipt["timed_out"] == true { "timed_out" }
+                else if receipt["output_limit"] == true { "failed" }
                 else if receipt["exit"] == 0 { "completed" } else { "failed" };
             rt.finish(id, state, receipt)?;
         }
@@ -77,6 +86,16 @@ pub fn execute(rt: &mut Runtime, task: &Task) -> Result<Task> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn translates_folder_without_interpolating_name() {
+        let request=serde_json::json!({"shell":"powershell","command":"Create a desktop folder called: owner'$(exit) project.","directory":"C:\\Windows","timeout_seconds":5});
+        let r=prepare(&request.to_string()).unwrap();
+        assert!(r.command.contains("owner''$(exit) project"));
+        assert!(r.verify_directory.unwrap().ends_with("owner'$(exit) project"));
+        let mut invalid=request;
+        invalid["command"]=serde_json::json!("Create a desktop folder called ../escape");
+        assert!(prepare(&invalid.to_string()).is_err());
+    }
     #[test]
     fn rejects_unscoped_requests() {
         for content in [
@@ -113,4 +132,30 @@ fn capture(exceeded: std::sync::Arc<std::sync::atomic::AtomicBool>) -> Result<(F
         Ok((retained, count))
     });
     Ok((writer, thread))
+}
+
+// Resolve the owner's redirected Desktop before entering AppContainer. This grants no access.
+#[link(name="shell32")]
+unsafe extern "system" { fn SHGetFolderPathW(hwnd: *mut std::ffi::c_void, folder:i32, token:*mut std::ffi::c_void, flags:u32, path:*mut u16)->i32; }
+pub fn prepare(content:&str)->Result<Request> {
+    let mut r=Request::parse(content)?;
+    let text=r.command.trim();
+    let lower=text.to_ascii_lowercase();
+    let prefix="create a desktop folder called";
+    if lower.starts_with(prefix) {
+        let name=text[prefix.len()..].trim().trim_start_matches(':').trim().trim_end_matches('.').trim();
+        ensure!(!name.is_empty() && name.len()<=120 && !name.chars().any(|c| c.is_control() || "<>:\\|?*/\"".contains(c)) && !name.ends_with([' ', '.']) && name!="..", "Use a single valid folder name");
+        let mut desktop=[0u16;260];
+        ensure!(unsafe{SHGetFolderPathW(std::ptr::null_mut(),0x10,std::ptr::null_mut(),0,desktop.as_mut_ptr())}>=0,"Owner Desktop could not be resolved; no proposal created");
+        let end=desktop.iter().position(|c|*c==0).unwrap_or(260);
+        let desktop=String::from_utf16(&desktop[..end])?;
+        ensure!(!desktop.is_empty(),"Owner Desktop unavailable");
+        let target=Path::new(&desktop).join(name).to_string_lossy().into_owned();
+        r.shell="powershell".into();
+        r.command=format!("New-Item -ItemType Directory -Path '{}' -ErrorAction Stop | Out-Null",target.replace("'","''"));
+        r.verify_directory=Some(target);
+    } else {
+        ensure!(!["create ","make ","please ","delete ","move ","copy "].iter().any(|p|lower.starts_with(p)),"Unsupported natural-language task. Describe Desktop folder creation or enter an explicit shell command.");
+    }
+    Request::parse(&serde_json::to_string(&r)?)
 }
