@@ -17,8 +17,7 @@
         "minWidth": 1040,
         "minHeight": 720,
         "theme": "Dark",
-        "backgroundColor": "#101314",
-        "dataDirectory": "C:\\Users\\Andersons\\AstraLocal\\data\\webview"
+        "backgroundColor": "#101314"
       }
     ],
     "security": {

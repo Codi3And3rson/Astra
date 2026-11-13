@@ -220,6 +220,15 @@ async fn revoke(id:String,state:tauri::State<'_,Bridge>)->Result<Value,String>{
     let root=state.root.clone();
     tauri::async_runtime::spawn_blocking(move||cli(&root,&["revoke",&id])).await.map_err(|e|e.to_string())?
 }
+// WebView preferences must follow the same explicit root as the ledger.
+fn configure_windows(config:&mut tauri::Config, runtime_root:&Path) {
+    for window in &mut config.app.windows {
+        window.data_directory=Some(runtime_root.join("webview"));
+        if runtime_root.join("walkthrough.json").is_file() {
+            window.title="Astra Acceptance - TEST DATA".into();
+        }
+    }
+}
 fn main(){
     let runtime_root=root();
     let _lease=setup::managed_lease(&runtime_root).expect("Runtime is being updated; retry after maintenance finishes");
@@ -239,6 +248,8 @@ fn main(){
         println!("{}",json!({"paired":true,"root":runtime_root,"broker":setup::broker(&runtime_root),"integrity":evidence}));
         return;
     }
+    let mut context=tauri::generate_context!();
+    configure_windows(context.config_mut(), &runtime_root);
     tauri::Builder::default().manage(Bridge{root:root(),busy:AtomicBool::new(false),serial:Mutex::new(()),active:Mutex::new(None)})
         .setup(|app|{
             let root=app.state::<Bridge>().root.clone();
@@ -256,12 +267,22 @@ fn main(){
             }
         }})
         .invoke_handler(tauri::generate_handler![save_ui_drafts,load_ui_drafts,snapshot,infer,propose,tool_propose,plan_tool,source_report,routine_control,credential_set,propose_terminal,cancel_terminal,search_memory,approve_and_run,revoke,cancel_inference,inference_status,select_model,pick_model])
-        .run(tauri::generate_context!()).expect("Unable to open Adaptive desktop");
+        .run(context).expect("Unable to open Adaptive desktop");
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn webview_follows_selected_runtime() {
+        let mut config=tauri::Config::default();
+        config.app.windows.push(Default::default());
+        for base in [r"C:\synthetic\acceptance", r"C:\another\runtime"] {
+            let root=Path::new(base);
+            configure_windows(&mut config,root);
+            assert_eq!(config.app.windows[0].data_directory,Some(root.join("webview")));
+        }
+    }
     #[test]
     fn note_limits_use_utf8_bytes() {
         assert!(validate_content(&"😀".repeat(1024)).is_ok());

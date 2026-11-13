@@ -19,6 +19,7 @@ import time
 HOME = Path(os.environ.get('ASTRA_LOCAL_HOME', str(Path.home() / 'AstraLocal'))).resolve()
 SOURCE = Path(__file__).resolve().parents[1]
 CARGO = Path.home() / '.cargo/bin/cargo.exe'
+FRONTEND_TESTS = ('usability_v3_ui', 'usability_v3_guided', 'usability_v3_finish', 'usability_v3_accessibility')
 EXES = ('adaptive-runtime.exe', 'adaptive-worker.exe', 'adaptive-desktop.exe')
 REGRESSIONS = ('checkpoints', 'runtime_paths', 'terminal', 'projects', 'routines',
                'network', 'devices', 'workflows',
@@ -202,6 +203,7 @@ def build():
     env = os.environ.copy()
     env['CARGO_TARGET_DIR'] = str(HOME / 'cache/runtime')
     env['ASTRA_OFFLINE_REGRESSION'] = '1'
+    env['ASTRA_UI_TEST_TOOLS'] = str(HOME / 'cache/ui-test-tools')
     env.pop('ASTRA_DATA_HOME', None)
     env.pop('ASTRA_MAINTENANCE', None)
     env.pop('ADAPTIVE_TEST_CRASH', None)
@@ -223,7 +225,8 @@ def build():
     for test in REGRESSIONS:
         print('Regression: ' + test, flush=True)
         run([sys.executable, 'tests/' + test + '.py'], source, env, log, timeout=600)
-    for test in ('usability_v3_ui', 'usability_v3_guided'):
+    atomic(source / 'evidence/usability-v3-capabilities.json', broker(source / 'target/release', source / '.checkpoints/accessibility/.runtime', 'capabilities'))
+    for test in FRONTEND_TESTS:
         print('Frontend: ' + test, flush=True)
         run(['node', 'tests/' + test + '.mjs'], source, env, log, timeout=120)
     release = HOME / 'releases' / identifier
@@ -241,7 +244,7 @@ def build():
             broker(release, root, 'cleanup-profiles', log=log)
     files = {name: digest(release / name) for name in EXES}
     evidence = {'commit': commit, 'files': files, 'schema': fingerprint,
-                'regressions': list(REGRESSIONS), 'frontend_tests': ['usability_v3_ui', 'usability_v3_guided'],
+                'regressions': list(REGRESSIONS), 'frontend_tests': list(FRONTEND_TESTS),
                 'release_pair_smoke': 'passed', 'log_sha256': digest(log),
                 'limits': ['bounded Windows fixtures; prior physical device/model/native UI acceptance remains historical']}
     atomic(release / 'verification.json', evidence)

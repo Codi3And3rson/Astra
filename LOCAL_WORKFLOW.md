@@ -141,3 +141,11 @@ not in this repository. The earlier expired login was repaired before publishing
 Git commits currently use the explicitly local identity
 `Astra local development <astra@localhost>`; set this repository's Git author
 identity to your preference for future commits.
+
+## Isolated native acceptance
+
+See [NATIVE_ACCEPTANCE.md](NATIVE_ACCEPTANCE.md) for the candidate walkthrough.
+`tools/native_acceptance.py prepare <candidate>` creates synthetic pending tasks
+and a separate WebView profile; `launch <candidate>` verifies that exact release.
+No promotion or daily-runtime access is required. Build gates now include the
+finish regression and version-checked offline Playwright/axe accessibility suite.

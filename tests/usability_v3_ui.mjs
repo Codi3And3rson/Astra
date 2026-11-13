@@ -238,3 +238,6 @@ assert.deepEqual(calls.filter(c=>c.name==='save_ui_drafts').map(c=>c.args.value)
 assert.equal(vm.runInContext('Object.keys(capabilityDrafts).length',context),0);
 assert(!calls.some(c=>['revoke','approve_and_run','tool_propose'].includes(c.name)));
 console.log('PASS: clearing drafts cancels pending debounce, waits for in-flight storage, clears last and leaves task history untouched.');
+
+assert.match(vm.runInContext("views.tasks()",context), /My tasks/);
+console.log('PASS: dedicated task list available without model setup or capability navigation.');

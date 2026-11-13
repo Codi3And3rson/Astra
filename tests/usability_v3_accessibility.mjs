@@ -1,7 +1,8 @@
 import {createRequire} from 'node:module';
 import fs from 'node:fs';import http from 'node:http';import path from 'node:path';
 import {forms,capabilityIds} from '../desktop/frontend/capability_forms.js';
-const require=createRequire(new URL('../.checkpoints/usability-v3/test-tools/package.json',import.meta.url));
+const require=createRequire(path.resolve(process.env.ASTRA_UI_TEST_TOOLS || '../cache/ui-test-tools','package.json'));
+for(const [name,version] of Object.entries({'playwright':'1.56.1','axe-core':'4.11.0'})){if(require(name+'/package.json').version!==version)throw Error('Unexpected cached dependency: '+name);}
 const {chromium}=require('playwright');const axe=fs.readFileSync(require.resolve('axe-core/axe.min.js'),'utf8');
 const root=path.resolve('desktop/frontend');
 const server=http.createServer((req,res)=>{const p=path.resolve(root,'.'+decodeURIComponent(req.url==='/'?'/index.html':req.url));if(!p.startsWith(root+path.sep)){res.writeHead(403).end();return;}try{res.setHeader('Content-Type',p.endsWith('.js')?'application/javascript':p.endsWith('.css')?'text/css':'text/html');res.end(fs.readFileSync(p));}catch{res.writeHead(404).end();}});await new Promise(r=>server.listen(0,'127.0.0.1',r));
@@ -16,7 +17,7 @@ try{
  await audit('chooser');
  await page.keyboard.press('Tab');checks.push({name:'keyboard skip link',passed:await page.locator('.skip-link').evaluate(e=>e===document.activeElement)});await page.keyboard.press('Enter');checks.push({name:'skip targets main',passed:await page.locator('main').evaluate(e=>e===document.activeElement)});
  for(const [name] of Object.entries(capabilityIds)){await page.locator('nav [data-action="nav"][data-view="tools"]').click();await page.locator('.tool-card').filter({has:page.locator('[data-name="never"]')}).count();await page.locator('.tool-card[data-name="'+name+'"]').click();await audit(name);if(await page.locator('#cap-operation').count()){for(const op of await page.locator('#cap-operation option').evaluateAll(es=>es.map(e=>e.value))){await page.locator('#cap-operation').selectOption(op);await page.locator('main details').evaluateAll(es=>es.forEach(e=>e.open=true));await audit(name+':'+op);}}if(await page.locator('dialog[open]').count())await page.keyboard.press('Escape');}
- for(const view of ['settings','memory','command','security','agents','monitor']){await page.locator('nav [data-action="nav"][data-view="'+view+'"]').click();await audit(view);}
+ for(const view of ['tasks','settings','memory','command','security','agents','monitor']){await page.locator('nav [data-action="nav"][data-view="'+view+'"]').click();await audit(view);}
  await page.locator('[data-action="help"]').click();await audit('help dialog');await page.keyboard.press('Escape');await page.locator('dialog').waitFor({state:'detached'});checks.push({name:'Escape closes dialog',passed:await page.locator('dialog').count()===0});
  await page.locator('nav [data-action="nav"][data-view="tools"]').click();
  for(const theme of ['graphite','obsidian','dusk']){await page.evaluate(t=>document.documentElement.dataset.theme=t,theme);await audit('chooser theme '+theme);}
