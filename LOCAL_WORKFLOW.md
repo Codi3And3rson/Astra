@@ -74,7 +74,8 @@ runtime data is selected explicitly, not discovered through source directories.
 Every transition snapshots data, holds old approvals, marks started effects
 `outcome_unknown`, pauses routines, reinitializes the worker, reruns isolation and
 revalidates the configured model. Pending proposals remain unapproved. Uncertain
-effects are never retried. Review uncertain outcomes manually; create a new
+effects are never retried. Revoked tasks require a new proposal, not reapproval of the old task.
+Review uncertain outcomes manually; create a new
 proposal only after resolving whether the original action happened. Resume a
 routine explicitly after reviewing its schedule and scope.
 

@@ -44,6 +44,10 @@ call('run', ident, expected=1)
 call('approve', ident)
 call('revoke', ident)
 call('run', ident, expected=1)
+call('approve', ident, expected=1)
+# Revocation is final; a new exact proposal needs a new owner decision.
+t = propose('fresh-approval', 'echo terminal-ok & echo error-output 1>&2 & exit /b 7')
+ident = t['proposal']['id']
 call('approve', ident)
 r = call('run', ident)
 receipt = json.loads(r['receipt'])
