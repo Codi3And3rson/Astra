@@ -52,6 +52,10 @@ release binaries. Tests never write historical evidence or use the daily ledger.
 Synthetic loopback HTTP/TLS services are local fixtures, not internet dependencies.
 Physical device, real model, and native UI evidence keeps its original scope;
 these finite regressions are not a new certification of all hardware behavior.
+The packaged desktop also runs a read-only bridge probe against the packaged
+broker, and the release smoke test proves that the maintenance lease blocks both.
+`tests/local_workflow_lifecycle.py OLD_ID NEW_ID` exercises real switches on a
+synthetic ledger, including an isolation failure and notes created after update.
 
 The first build needs the existing Rust, MSVC/.NET, Python, Node and cached Cargo
 dependencies. No tool installation or package download occurs. To add a new
@@ -122,3 +126,7 @@ created. After authenticating, create a private repository under your chosen
 account and add it as `origin`; do not replace `local-backup`. Review tracked
 files before the first hosted push. Never commit credentials to make Git work.
 Source development and all release operations remain independent of GitHub.
+`tools/Publish-PrivateRemote.ps1 -Repository OWNER/NAME` prepares that private
+hosted remote after authentication. Git commits currently use the explicitly
+local identity `Astra local development <astra@localhost>`; set this repository's
+Git author identity to your preference before publishing future commits.
