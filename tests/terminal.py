@@ -128,8 +128,8 @@ for suffix, target, expected in [('verify-readable', 'C:\\Windows', 'completed')
 for text in ['Create a desktop folder called new project.', 'Create a desktop folder called: new project.']:
     task = propose('natural-' + str(time.time_ns()), text, shell='powershell')
     request = json.loads(task['proposal']['content'])
-    assert request['command'].startswith('New-Item -ItemType Directory -Path '), request
-    assert request['verify_directory'].endswith('new project'), request
+    assert task['proposal']['action'] == 'create_directory', task
+    assert request['path'].endswith('new project'), request
     assert task['state'] == 'proposed' and task['approval_expires'] == 0
     # Deliberately do not approve or mutate the real Desktop from a regression.
 results.append('natural-language translation; PowerShell errors; sandbox verification; false-success prevention')

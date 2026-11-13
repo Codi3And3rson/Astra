@@ -1,5 +1,6 @@
 mod model;
 mod terminal;
+mod filesystem;
 mod projects;
 mod routines;
 mod network;
@@ -58,7 +59,7 @@ impl Proposal {
         ensure!(self.version == 1, "unsupported schema version");
         id_ok(&self.id)?;
         ensure!(
-            matches!(self.action.as_str(), "create_note" | "terminal" | "project_register" | "project_revoke" | "project_index" | "project_read" | "project_search" | "project_edit" | "routine_save" | "research_fetch" | "research_search" | "lan_discover" | "endpoint_register" | "endpoint_revoke" | "endpoint_call" | "device_register" | "device_discover" | "device_inspect" | "device_pair" | "device_query" | "device_command" | "device_revoke" | "workflow_plan"),
+            matches!(self.action.as_str(), "create_note" | "create_directory" | "terminal" | "project_register" | "project_revoke" | "project_index" | "project_read" | "project_search" | "project_edit" | "routine_save" | "research_fetch" | "research_search" | "lan_discover" | "endpoint_register" | "endpoint_revoke" | "endpoint_call" | "device_register" | "device_discover" | "device_inspect" | "device_pair" | "device_query" | "device_command" | "device_revoke" | "workflow_plan"),
             "unsupported action"
         );
         ensure!(
@@ -70,6 +71,7 @@ impl Proposal {
             "source must be 1..256 bytes"
         );
         if self.action == "terminal" { terminal::Request::parse(&self.content)?; }
+        if self.action == "create_directory" { filesystem::Request::parse(&self.content)?; }
         if self.action=="workflow_plan" { workflows::validate(&self.content)?; }
         if self.action.starts_with("device_") { devices::validate(&self.action,&self.content)?; }
         if (self.action=="lan_discover" || self.action.starts_with("research_")) || self.action.starts_with("endpoint_") { network::validate(&self.action,&self.content)?; }
@@ -264,6 +266,7 @@ impl Runtime {
         let task = self.task(id)?;
         workflows::gate(self,id)?;
         if task.state == "completed" {
+            ensure!(task.proposal.action != "create_directory", "directory request already consumed; replay rejected");
             return Ok(task);
         }
         let verified: Option<String> = self
@@ -300,6 +303,7 @@ impl Runtime {
         if (task.proposal.action=="lan_discover" || task.proposal.action.starts_with("research_")) || task.proposal.action.starts_with("endpoint_") { return network::execute(self,&task); }
         if task.proposal.action=="routine_save" { return routines::execute(self,&task); }
         if task.proposal.action.starts_with("project_") { return projects::execute(self, &task); }
+        if task.proposal.action == "create_directory" { return filesystem::execute(self, &task); }
         if task.proposal.action == "terminal" {
             return terminal::execute(self, &task);
         }
@@ -621,9 +625,21 @@ fn run() -> Result<()> {
             let p=Proposal {version:1,id:arg(&args,3)?.into(),action:arg(&args,4)?.into(),content:arg(&args,5)?.into(),source:"owner-input".into()};
             println!("{}",serde_json::to_string_pretty(&rt.submit(p)?)?);
         }
+        "archive-tasks" => {
+            let keep=arg(&args,3)?; rt.task(keep)?;
+            let _operation=operation_lock(&rt.root)?;
+            let tx=rt.db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+            let started:i64=tx.query_row("SELECT count(*) FROM tasks WHERE state='started'",[],|r|r.get(0))?;
+            ensure!(started==0,"Cannot archive while effects are running or uncertain started tasks await recovery");
+            let n=tx.execute("INSERT INTO events(task,kind,time) SELECT id,'archived',?2 FROM tasks WHERE id<>?1 AND id NOT IN (SELECT task FROM events WHERE kind='archived')",params![keep,now()])?;
+            tx.execute("INSERT INTO events(task,kind,time) SELECT id,'revoked',?2 FROM tasks WHERE id<>?1 AND state IN ('proposed','approved') AND revoked=0",params![keep,now()])?;
+            tx.execute("UPDATE tasks SET revoked=1,state='revoked',expires=0 WHERE id<>?1 AND state IN ('proposed','approved')", [keep])?;
+            tx.commit()?;
+            println!("{}",serde_json::json!({"archived":n,"kept":keep,"history_preserved":true}));
+        }
         "terminal-propose" => {
-            let request = terminal::prepare(arg(&args, 4)?)?;
-            let p = Proposal { version: 1, id: arg(&args, 3)?.into(), action: "terminal".into(), content: serde_json::to_string(&request)?, source: "owner-input".into() };
+            let (action, content) = filesystem::route(arg(&args, 4)?)?;
+            let p = Proposal { version: 1, id: arg(&args, 3)?.into(), action, content, source: "owner-input".into() };
             println!("{}", serde_json::to_string_pretty(&rt.submit(p)?)?);
         }
         "cancel-task" => {

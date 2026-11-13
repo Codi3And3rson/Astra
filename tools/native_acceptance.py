@@ -12,7 +12,7 @@ def location(identifier):
     return w.HOME / 'acceptance' / identifier
 
 
-def prepare(identifier):
+def prepare(identifier, filesystem_only=False):
     release = w.release_path(identifier)
     manifest = w.verify_release(release)
     base = location(identifier)
@@ -33,6 +33,8 @@ def prepare(identifier):
         ('accept-stop', 'terminal', {'shell': 'cmd', 'command': 'for /L %i in (1,1,2147483647) do @rem TEST-DATA-STOP', 'directory': 'C:\\Windows', 'timeout_seconds': 60}),
         ('accept-withdraw', 'create_note', 'TEST DATA: withdraw this note; it must never be saved.'),
     ]
+    if filesystem_only:
+        fixtures = []  # The owner enters the acceptance request; no task-list fixtures.
     import json
     for task, action, content in fixtures:
         w.broker(release, root, 'tool-propose', task, action, content if isinstance(content, str) else json.dumps(content), log=log)
@@ -84,7 +86,10 @@ def inspect(identifier):
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(__doc__)
-    parser.add_argument('action', choices=['prepare', 'launch', 'inspect'])
+    parser.add_argument('action', choices=['prepare', 'prepare-filesystem', 'launch', 'inspect'])
     parser.add_argument('candidate')
     args = parser.parse_args()
-    globals()[args.action](args.candidate)
+    if args.action == 'prepare-filesystem':
+        prepare(args.candidate, filesystem_only=True)
+    else:
+        globals()[args.action](args.candidate)

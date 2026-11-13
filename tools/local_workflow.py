@@ -21,7 +21,7 @@ SOURCE = Path(__file__).resolve().parents[1]
 CARGO = Path.home() / '.cargo/bin/cargo.exe'
 FRONTEND_TESTS = ('usability_v3_ui', 'usability_v3_guided', 'usability_v3_finish', 'usability_v3_accessibility')
 EXES = ('adaptive-runtime.exe', 'adaptive-worker.exe', 'adaptive-desktop.exe')
-REGRESSIONS = ('checkpoints', 'runtime_paths', 'terminal', 'projects', 'routines',
+REGRESSIONS = ('checkpoints', 'runtime_paths', 'terminal', 'filesystem', 'projects', 'routines',
                'network', 'devices', 'workflows',
                'capability_security', 'capability_recovery', 'endpoint_tls')
 

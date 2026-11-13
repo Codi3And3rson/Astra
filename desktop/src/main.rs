@@ -94,7 +94,11 @@ async fn approve_and_run(id:String,expected_digest:String,window:tauri::WebviewW
     let task=cli(&state.root,&["status",&id])?;
     if task["digest"].as_str()!=Some(expected_digest.as_str()){return Err("The proposal changed. Refresh and review it again.".into());}
     if !["proposed","approved","revoked"].contains(&task["state"].as_str().unwrap_or("")){return Err("This task cannot be approved in its current state.".into());}
-    let text=if task["proposal"]["action"] == "terminal" {
+    let text=if task["proposal"]["action"] == "create_directory" {
+        let request:Value=serde_json::from_str(task["proposal"]["content"].as_str().ok_or("Missing request")?).map_err(|_|"Invalid directory request")?;
+        let path=request["path"].as_str().ok_or("Missing exact path")?;
+        format!("Create exactly one new directory?\n\nPath: {path}\n\nExecutor: scoped-filesystem-broker\nScope: direct child of your Windows Desktop only. No shell command. Existing paths and reparse points are rejected.\n\nPermission expires after 300 seconds, is revocable, and can be consumed once. No automatic retry.\n\nTask: {id}\nRequest digest: {expected_digest}")
+    } else if task["proposal"]["action"] == "terminal" {
         let request:Value=serde_json::from_str(task["proposal"]["content"].as_str().ok_or("Missing command")?).map_err(|_|"Invalid terminal request")?;
         let command=request["command"].as_str().ok_or("Missing exact command")?;
         let shell=request["shell"].as_str().ok_or("Missing shell")?;
