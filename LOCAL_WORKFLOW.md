@@ -1,0 +1,123 @@
+# Astra local development
+
+The original project and installed Astra are preserved. No installer is involved.
+The managed application uses a copy of the development ledger, initially six
+saved notes. The installed app retains its separate ledger and remains available
+through its original Start menu shortcut. These independent histories are not
+silently merged. Both have consistent backups under `preservation`.
+
+## Daily use
+
+Run `C:\Users\Andersons\AstraLocal\Astra.ps1` (no arguments). It opens the selected
+verified release and holds a controller lock until the app closes. Use this one
+launcher for future updates; do not run an executable from a build directory.
+
+| Directory under `C:\Users\Andersons\AstraLocal` | Purpose |
+| --- | --- |
+| `dev` | Active Git worktree, branch `codex/local-workflow` |
+| `verified` | Detached worktree at the selected verified release commit; do not edit |
+| `data/.runtime` | Persistent notes, task history, DPAPI credentials and encrypted drafts |
+| `data/assets` | Hash-pinned model and backend files; outside source and releases |
+| `data/webview` | Persistent WebView preferences/session settings |
+| `builds/<id>` | Exported committed source, build output, synthetic test data and logs |
+| `releases/<id>` | Frontend/broker/worker pair, hashes and verification record |
+| `snapshots/<id>` | Pre-transition ledger, outputs and settings; never automatically restored |
+| `preservation` | Original source/evidence, installed binaries and separate original ledgers |
+| `remotes/astra-private.git` | Owner-private bare Git remote for offline pushes |
+
+The original Git directory remains in `Documents\ChatGPT\1\.git`. Do not delete
+that directory: both worktrees share its object database. Original binaries,
+source, checkpoints, installers, model assets and runtime remain in place.
+
+## Make a change
+
+```powershell
+cd C:\Users\Andersons\AstraLocal\dev
+# edit source, then review and commit it
+git diff
+git add <specific-files>
+git commit -m "Describe the change"
+.\Astra.ps1 build
+# Build prints a verified candidate ID only after all gates pass.
+# Close Astra Local normally, then:
+.\Astra.ps1 promote <candidate-id>
+C:\Users\Andersons\AstraLocal\Astra.ps1
+```
+
+Builds require a clean commit. They export that commit to an isolated build
+directory, compile both Rust packages using pinned locks and `--offline`, run
+unit and integration regressions plus frontend controller tests, then run real
+AppContainer checks and a note/approval/no-replay smoke test with the packaged
+release binaries. Tests never write historical evidence or use the daily ledger.
+Synthetic loopback HTTP/TLS services are local fixtures, not internet dependencies.
+Physical device, real model, and native UI evidence keeps its original scope;
+these finite regressions are not a new certification of all hardware behavior.
+
+The first build needs the existing Rust, MSVC/.NET, Python, Node and cached Cargo
+dependencies. No tool installation or package download occurs. To add a new
+dependency, explicitly populate the cache separately before offline building.
+
+## Promotion and rollback
+
+```powershell
+.\Astra.ps1 status
+.\Astra.ps1 rollback
+.\Astra.ps1 backup-git
+```
+
+Promotion is explicit and refuses an open managed desktop, active broker or
+concurrent maintenance operation. Running the build pipeline never switches the
+daily application. Frontend, broker and worker are inseparable hashed artifacts
+from one source commit. The frontend's broker is resolved beside its executable;
+runtime data is selected explicitly, not discovered through source directories.
+
+Every transition snapshots data, holds old approvals, marks started effects
+`outcome_unknown`, pauses routines, reinitializes the worker, reruns isolation and
+revalidates the configured model. Pending proposals remain unapproved. Uncertain
+effects are never retried. Review uncertain outcomes manually; create a new
+proposal only after resolving whether the original action happened. Resume a
+routine explicitly after reviewing its schedule and scope.
+
+Rollback selects the previous verified pair but keeps the **current** ledger and
+all notes written since the update. Exact SQLite schema fingerprints must match.
+Schema changes require a separately reviewed migration and are refused by this
+workflow. Snapshots are recovery evidence, not an automatic data rewind.
+
+An interrupted/failed switch leaves `transition.json` and blocks launch. Inspect
+the transition log in its named snapshot, fix the cause, and repeat `promote` for
+the journal's target. No old or new application launches automatically after a
+failed switch. Release tampering, missing binaries, dirty verified source or
+failed isolation likewise fail closed. If no prior managed version exists,
+rollback refuses; the original installed Astra remains a separate fallback.
+
+## Security and preservation
+
+AEGIS, AppContainer, exact native owner approvals, bounded executors and DPAPI
+are retained. Fresh managed data has a fresh AppContainer identity; copied
+project/endpoint/device enrollments require fresh owner review. Credentials stay
+encrypted under this Windows account. The external tree is restricted to the
+owner, SYSTEM and Administrators; it is not protection from a compromised owner.
+
+Raw historical acceptance evidence is retained byte-for-byte in the original
+tree and `preservation/original/evidence`, with `original-sha256.json`. It is not
+rewritten by tests or automatically pushed. Source Git excludes runtime data,
+models, private validation output, raw evidence, SQLite files and private keys.
+Do not force-add these files. Git source tags preserve the initial and v3 source
+checkpoints. There was no earlier Git commit history to recover.
+
+Snapshots intentionally share immutable `data/assets` rather than duplicate
+multi-gigabyte models. Original model copies also remain preserved. There is no
+automatic garbage collection of releases, builds, snapshots or evidence.
+
+## Optional hosted private remote
+
+Everyday work is offline. `local-backup` is already a real private bare Git
+remote on this machine; use `backup-git` after commits. A same-disk remote is not
+a disaster-recovery backup; copy it and the separately protected data to your
+normal backup storage.
+
+The saved GitHub CLI token was invalid at audit, so no hosted repository was
+created. After authenticating, create a private repository under your chosen
+account and add it as `origin`; do not replace `local-backup`. Review tracked
+files before the first hosted push. Never commit credentials to make Git work.
+Source development and all release operations remain independent of GitHub.

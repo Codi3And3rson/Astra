@@ -24,6 +24,12 @@ REGRESSIONS = ('checkpoints', 'runtime_paths', 'terminal', 'projects', 'routines
                'network', 'devices', 'workflows',
                'capability_security', 'capability_recovery', 'endpoint_tls')
 
+@contextlib.contextmanager
+def database(path, **kwargs):
+    with contextlib.closing(sqlite3.connect(path, **kwargs)) as db:
+        with db:
+            yield db
+
 def digest(path):
     with Path(path).open('rb') as f:
         return hashlib.file_digest(f, 'sha256').hexdigest()
@@ -88,7 +94,7 @@ def broker(release, root, *args, maintenance=False, log=None, expected=0):
     return json.loads(p.stdout) if p.stdout.strip() else None
 
 def schema(root):
-    with sqlite3.connect(Path(root) / 'state.sqlite') as db:
+    with database(Path(root) / 'state.sqlite') as db:
         rows = db.execute("SELECT type,name,sql FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' ORDER BY type,name").fetchall()
         return {'version': db.execute('PRAGMA user_version').fetchone()[0],
                 'sha256': hashlib.sha256(json.dumps(rows).encode()).hexdigest()}
@@ -97,11 +103,11 @@ def backup_data(source, destination):
     """Call with lifetime lease held; backup SQLite including its committed WAL."""
     source, destination = Path(source), Path(destination)
     shutil.copytree(source, destination, ignore=shutil.ignore_patterns(
-        '*.sqlite', '*.sqlite-wal', '*.sqlite-shm', '*.lock', 'webview'))
+        '*.sqlite', '*.sqlite-wal', '*.sqlite-shm', '*.lock', 'assets'))
     for path in source.rglob('*.sqlite'):
         out = destination / path.relative_to(source)
         out.parent.mkdir(parents=True, exist_ok=True)
-        with sqlite3.connect(path.as_uri() + '?mode=ro', uri=True) as a, sqlite3.connect(out) as b:
+        with database(path.as_uri() + '?mode=ro', uri=True) as a, database(out) as b:
             a.backup(b)
             if b.execute('PRAGMA integrity_check').fetchone() != ('ok',):
                 raise RuntimeError('Snapshot integrity check failed')
@@ -142,7 +148,7 @@ def smoke(release, root, log):
     broker(release, root, 'approve', 'held-approval')
     # Simulate an uncertain effect without dispatching any effect.
     broker(release, root, 'propose', 'uncertain-effect', 'Uncertain synthetic operation')
-    with sqlite3.connect(root / 'state.sqlite') as db:
+    with database(root / 'state.sqlite') as db:
         db.execute("UPDATE tasks SET state='started' WHERE id='uncertain-effect'")
     broker(release, root, 'hold-for-update', log=log)
     assert broker(release, root, 'status', 'held-approval')['state'] == 'revoked'
@@ -169,16 +175,26 @@ def build():
     (source / '.checkpoints').mkdir(exist_ok=True)
     log = job / 'build-test.log'
     env = os.environ.copy()
-    env.pop('CARGO_TARGET_DIR', None)
+    env['CARGO_TARGET_DIR'] = str(HOME / 'cache/runtime')
     env['ASTRA_OFFLINE_REGRESSION'] = '1'
     env.pop('ASTRA_DATA_HOME', None)
     env.pop('ASTRA_MAINTENANCE', None)
     env.pop('ADAPTIVE_TEST_CRASH', None)
     for manifest in ('Cargo.toml', 'desktop/Cargo.toml'):
+        cache = HOME / ('cache/desktop' if manifest.startswith('desktop/') else 'cache/runtime')
         for action, extra in [('build', []), ('test', []), ('build', ['--release'])]:
             print(f'{action} {manifest} {extra}', flush=True)
-            run([CARGO, action, '--manifest-path', manifest, '--locked', '--offline', *extra],
+            run([CARGO, action, '--manifest-path', manifest, '--target-dir', cache, '--locked', '--offline', *extra],
                 source, env, log)
+        # Existing regression scripts expect these paths. Copy only executable artifacts;
+        # dependencies stay in a separate cache and are never a runnable release.
+        destination = source / ('desktop/target' if manifest.startswith('desktop/') else 'target')
+        for profile in ('debug', 'release'):
+            (destination / profile).mkdir(parents=True, exist_ok=True)
+            names = (EXES[2],) if manifest.startswith('desktop/') else EXES[:2]
+            for name in names:
+                shutil.copy2(cache / profile / name, destination / profile / name)
+    run([sys.executable, 'tests/local_workflow_test.py'], source, env, log)
     for test in REGRESSIONS:
         print('Regression: ' + test, flush=True)
         run([sys.executable, 'tests/' + test + '.py'], source, env, log, timeout=600)
@@ -215,6 +231,11 @@ def transition(identifier):
     candidate = verify_release(target)
     state_path = HOME / 'state.json'
     state = read(state_path) if state_path.exists() else {'current': None, 'previous': None}
+    journal_path = HOME / 'transition.json'
+    journal = read(journal_path) if journal_path.exists() else None
+    if journal and journal['to'] != identifier:
+        raise RuntimeError('Finish the interrupted transition to ' + journal['to'] + ' before selecting another release')
+    previous = journal['from'] if journal else state.get('current')
     data = HOME / 'data'
     root = data / '.runtime'
     if state.get('current') == identifier and not (HOME / 'transition.json').exists():
@@ -227,14 +248,15 @@ def transition(identifier):
         stamp = str(time.time_ns())
         backup_data(data, HOME / 'snapshots' / stamp)
         # Durable journal means an interrupted switch never silently launches old code.
-        atomic(HOME / 'transition.json', {'from': state.get('current'), 'to': identifier, 'snapshot': stamp})
+        atomic(HOME / 'transition.json', {'from': previous, 'to': identifier, 'snapshot': stamp,
+               'original_snapshot': journal.get('original_snapshot', journal['snapshot']) if journal else stamp})
         log = HOME / 'snapshots' / stamp / 'transition.log'
         broker(target, root, 'init', maintenance=True, log=log)
         if schema(root) != candidate['schema']:
             raise RuntimeError('Runtime schema differs; transition remains blocked for review')
         broker(target, root, 'hold-for-update', maintenance=True, log=log)
         broker(target, root, 'check-isolation', maintenance=True, log=log)
-        with sqlite3.connect(root / 'state.sqlite') as db:
+        with database(root / 'state.sqlite') as db:
             row = db.execute("SELECT value FROM meta WHERE key='local_model'").fetchone()
         if row:
             manifest = root / 'managed-model.json'
@@ -245,7 +267,7 @@ def transition(identifier):
         if run(['git', 'status', '--porcelain'], verified).strip():
             raise RuntimeError('Verified worktree was edited; preserve/commit changes before switching')
         run(['git', 'checkout', '--detach', candidate['commit']], verified)
-        atomic(state_path, {'current': identifier, 'previous': state.get('current'), 'snapshot': stamp})
+        atomic(state_path, {'current': identifier, 'previous': previous, 'snapshot': stamp})
         (HOME / 'transition.json').unlink()
         print('Selected at closed-app boundary: ' + identifier)
 
