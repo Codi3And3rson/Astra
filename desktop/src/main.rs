@@ -10,6 +10,7 @@ use tauri::Manager;
 struct Bridge { root: PathBuf, busy: AtomicBool, serial: Mutex<()>, active: Mutex<Option<String>> }
 fn digest(bytes: &[u8])->String { format!("{:x}",Sha256::digest(bytes)) }
 fn root()->PathBuf {
+    if let Some(root)=setup::managed_root(){return root;}
     if setup::installed(){return setup::installed_root(PathBuf::from(std::env::var_os("LOCALAPPDATA").expect("LocalAppData unavailable")));}
     if let Ok(exe)=std::env::current_exe(){ for dir in exe.ancestors().skip(1){ if dir.join(".runtime/state.sqlite").is_file() && dir.join("target/release/adaptive-runtime.exe").is_file(){return dir.into();} } }
     Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap().into()
@@ -220,9 +221,12 @@ async fn revoke(id:String,state:tauri::State<'_,Bridge>)->Result<Value,String>{
     tauri::async_runtime::spawn_blocking(move||cli(&root,&["revoke",&id])).await.map_err(|e|e.to_string())?
 }
 fn main(){
+    let runtime_root=root();
+    let _lease=setup::managed_lease(&runtime_root).expect("Runtime is being updated; retry after maintenance finishes");
     tauri::Builder::default().manage(Bridge{root:root(),busy:AtomicBool::new(false),serial:Mutex::new(()),active:Mutex::new(None)})
         .setup(|app|{
             let root=app.state::<Bridge>().root.clone();
+            setup::initialize(&root).map_err(std::io::Error::other)?;
             std::thread::spawn(move||{loop{std::thread::sleep(std::time::Duration::from_secs(30));let _=cli(&root,&["routine-tick"]);}});
             Ok(())
         })

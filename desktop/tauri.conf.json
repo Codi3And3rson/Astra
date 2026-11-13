@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Astra Usability Preview",
+  "productName": "Astra Local",
   "version": "0.3.0",
-  "identifier": "local.astra.usability.v3",
+  "identifier": "local.astra.managed",
   "build": {
     "frontendDist": "frontend"
   },
@@ -11,13 +11,14 @@
     "windows": [
       {
         "label": "main",
-        "title": "Astra Usability Preview 3 - isolated test build",
+        "title": "Astra Local",
         "width": 1440,
         "height": 940,
         "minWidth": 1040,
         "minHeight": 720,
         "theme": "Dark",
-        "backgroundColor": "#101314"
+        "backgroundColor": "#101314",
+        "dataDirectory": "C:\\Users\\Andersons\\AstraLocal\\data\\webview"
       }
     ],
     "security": {

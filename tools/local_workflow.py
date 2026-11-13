@@ -1,0 +1,294 @@
+"""Offline Windows release controller. No installer, dependency downloads or data rollback."""
+from __future__ import annotations
+import argparse
+import contextlib
+import ctypes
+from ctypes import wintypes
+import hashlib
+import io
+import json
+import os
+from pathlib import Path
+import shutil
+import sqlite3
+import subprocess
+import sys
+import tarfile
+import time
+
+HOME = Path(os.environ.get('ASTRA_LOCAL_HOME', str(Path.home() / 'AstraLocal'))).resolve()
+SOURCE = Path(__file__).resolve().parents[1]
+CARGO = Path.home() / '.cargo/bin/cargo.exe'
+EXES = ('adaptive-runtime.exe', 'adaptive-worker.exe', 'adaptive-desktop.exe')
+REGRESSIONS = ('checkpoints', 'runtime_paths', 'terminal', 'projects', 'routines',
+               'network', 'devices', 'workflows',
+               'capability_security', 'capability_recovery', 'endpoint_tls')
+
+def digest(path):
+    with Path(path).open('rb') as f:
+        return hashlib.file_digest(f, 'sha256').hexdigest()
+
+def atomic(path, value):
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(path.suffix + '.tmp')
+    with tmp.open('w', encoding='utf-8') as f:
+        json.dump(value, f, indent=2)
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(tmp, path)
+
+def read(path):
+    return json.loads(Path(path).read_text(encoding='utf-8-sig'))
+
+def run(args, cwd=None, env=None, log=None, timeout=1800):
+    result = subprocess.run([str(a) for a in args], cwd=cwd, env=env,
+                            capture_output=True, text=True, encoding='utf-8',
+                            errors='replace', timeout=timeout)
+    if log:
+        with Path(log).open('a', encoding='utf-8') as f:
+            f.write('\n$ ' + ' '.join(map(str, args)) + '\n' + result.stdout + result.stderr)
+    if result.returncode:
+        raise RuntimeError(f'{args[0]} failed ({result.returncode}); {log or ""}\n'
+                           + (result.stderr or result.stdout)[-2500:])
+    return result.stdout
+
+@contextlib.contextmanager
+def exclusive(path):
+    """An OS lifetime lock, also incompatible with desktop/broker shared leases."""
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    kernel = ctypes.WinDLL('kernel32', use_last_error=True)
+    kernel.CreateFileW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD,
+                                  ctypes.c_void_p, wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE]
+    kernel.CreateFileW.restype = wintypes.HANDLE
+    kernel.CloseHandle.argtypes = [wintypes.HANDLE]
+    handle = kernel.CreateFileW(str(path), 0xC0000000, 0, None, 4, 0x80, None)
+    if handle == ctypes.c_void_p(-1).value:
+        raise RuntimeError(f'Astra is open or maintenance is active. Close it and retry: {path}')
+    try:
+        yield
+    finally:
+        kernel.CloseHandle(handle)
+
+def broker(release, root, *args, maintenance=False, log=None, expected=0):
+    env = os.environ.copy()
+    env.pop('ADAPTIVE_TEST_CRASH', None)
+    env.pop('ASTRA_MAINTENANCE', None)
+    if maintenance:
+        env['ASTRA_MAINTENANCE'] = '1'
+    p = subprocess.run([str(Path(release) / EXES[0]), '--root', str(root), *args],
+                       env=env, capture_output=True, text=True, encoding='utf-8', timeout=360)
+    if log:
+        with Path(log).open('a', encoding='utf-8') as f:
+            f.write(json.dumps({'command': args[0], 'exit': p.returncode,
+                                'stdout': p.stdout, 'stderr': p.stderr}) + '\n')
+    if p.returncode != expected:
+        raise RuntimeError(f'Broker {args[0]} returned {p.returncode}: {p.stderr}')
+    return json.loads(p.stdout) if p.stdout.strip() else None
+
+def schema(root):
+    with sqlite3.connect(Path(root) / 'state.sqlite') as db:
+        rows = db.execute("SELECT type,name,sql FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' ORDER BY type,name").fetchall()
+        return {'version': db.execute('PRAGMA user_version').fetchone()[0],
+                'sha256': hashlib.sha256(json.dumps(rows).encode()).hexdigest()}
+
+def backup_data(source, destination):
+    """Call with lifetime lease held; backup SQLite including its committed WAL."""
+    source, destination = Path(source), Path(destination)
+    shutil.copytree(source, destination, ignore=shutil.ignore_patterns(
+        '*.sqlite', '*.sqlite-wal', '*.sqlite-shm', '*.lock', 'webview'))
+    for path in source.rglob('*.sqlite'):
+        out = destination / path.relative_to(source)
+        out.parent.mkdir(parents=True, exist_ok=True)
+        with sqlite3.connect(path.as_uri() + '?mode=ro', uri=True) as a, sqlite3.connect(out) as b:
+            a.backup(b)
+            if b.execute('PRAGMA integrity_check').fetchone() != ('ok',):
+                raise RuntimeError('Snapshot integrity check failed')
+
+def verify_release(release):
+    release = Path(release).resolve()
+    m = read(release / 'release.json')
+    if m.get('status') != 'verified' or m.get('format') != 1:
+        raise RuntimeError('Release lacks successful verification')
+    if set(m['files']) != set(EXES):
+        raise RuntimeError('Incomplete frontend/backend/worker pair')
+    for name, sha in m['files'].items():
+        if digest(release / name) != sha:
+            raise RuntimeError('Release file changed: ' + name)
+    evidence = release / 'verification.json'
+    if digest(evidence) != m['verification_sha256']:
+        raise RuntimeError('Verification evidence changed')
+    v = read(evidence)
+    if v['commit'] != m['commit'] or v['files'] != m['files'] or v['schema'] != m['schema']:
+        raise RuntimeError('Verification does not match paired build')
+    return m
+
+def release_path(identifier):
+    if not identifier or any(c not in 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_' for c in identifier):
+        raise RuntimeError('Invalid release ID')
+    return HOME / 'releases' / identifier
+
+def smoke(release, root, log):
+    broker(release, root, 'init', log=log)
+    broker(release, root, 'check-isolation', log=log)
+    assert len(broker(release, root, 'capabilities')) == 8
+    broker(release, root, 'propose', 'release-note', 'Release regression retained note')
+    broker(release, root, 'run', 'release-note', expected=1)
+    broker(release, root, 'approve', 'release-note')
+    assert broker(release, root, 'run', 'release-note')['state'] == 'completed'
+    before = broker(release, root, 'status', 'release-note')
+    broker(release, root, 'propose', 'held-approval', 'Never replay this')
+    broker(release, root, 'approve', 'held-approval')
+    # Simulate an uncertain effect without dispatching any effect.
+    broker(release, root, 'propose', 'uncertain-effect', 'Uncertain synthetic operation')
+    with sqlite3.connect(root / 'state.sqlite') as db:
+        db.execute("UPDATE tasks SET state='started' WHERE id='uncertain-effect'")
+    broker(release, root, 'hold-for-update', log=log)
+    assert broker(release, root, 'status', 'held-approval')['state'] == 'revoked'
+    assert broker(release, root, 'status', 'uncertain-effect')['state'] == 'outcome_unknown'
+    broker(release, root, 'check-isolation', log=log)
+    broker(release, root, 'run', 'held-approval', expected=1)
+    broker(release, root, 'run', 'uncertain-effect', expected=1)
+    assert broker(release, root, 'status', 'release-note') == before
+    assert broker(release, root, 'recall', 'retained')
+    return schema(root)
+
+def build():
+    if run(['git', 'status', '--porcelain'], SOURCE).strip():
+        raise RuntimeError('Commit source changes first; builds use a clean committed snapshot')
+    commit = run(['git', 'rev-parse', 'HEAD'], SOURCE).strip()
+    identifier = commit[:12] + '-' + str(time.time_ns())
+    job = HOME / 'builds' / identifier
+    source = job / 'source'
+    source.mkdir(parents=True)
+    archive = subprocess.check_output(['git', 'archive', commit], cwd=SOURCE)
+    with tarfile.open(fileobj=io.BytesIO(archive)) as tar:
+        tar.extractall(source, filter='data')
+    (source / 'evidence').mkdir(exist_ok=True)
+    (source / '.checkpoints').mkdir(exist_ok=True)
+    log = job / 'build-test.log'
+    env = os.environ.copy()
+    env.pop('CARGO_TARGET_DIR', None)
+    env['ASTRA_OFFLINE_REGRESSION'] = '1'
+    env.pop('ASTRA_DATA_HOME', None)
+    env.pop('ASTRA_MAINTENANCE', None)
+    env.pop('ADAPTIVE_TEST_CRASH', None)
+    for manifest in ('Cargo.toml', 'desktop/Cargo.toml'):
+        for action, extra in [('build', []), ('test', []), ('build', ['--release'])]:
+            print(f'{action} {manifest} {extra}', flush=True)
+            run([CARGO, action, '--manifest-path', manifest, '--locked', '--offline', *extra],
+                source, env, log)
+    for test in REGRESSIONS:
+        print('Regression: ' + test, flush=True)
+        run([sys.executable, 'tests/' + test + '.py'], source, env, log, timeout=600)
+    for test in ('usability_v3_ui', 'usability_v3_guided'):
+        print('Frontend: ' + test, flush=True)
+        run(['node', 'tests/' + test + '.mjs'], source, env, log, timeout=120)
+    release = HOME / 'releases' / identifier
+    release.mkdir(parents=True)
+    for name in EXES:
+        base = source / ('desktop/target/release' if name == EXES[2] else 'target/release')
+        shutil.copy2(base / name, release / name)
+    # Marker required by managed frontend. Unverified candidates cannot be launched.
+    atomic(release / 'release.json', {'format': 1, 'status': 'testing'})
+    root = job / 'release-test'
+    try:
+        fingerprint = smoke(release, root, log)
+    finally:
+        if (root / 'state.sqlite').exists():
+            broker(release, root, 'cleanup-profiles', log=log)
+    files = {name: digest(release / name) for name in EXES}
+    evidence = {'commit': commit, 'files': files, 'schema': fingerprint,
+                'regressions': list(REGRESSIONS), 'frontend_tests': ['usability_v3_ui', 'usability_v3_guided'],
+                'release_pair_smoke': 'passed', 'log_sha256': digest(log),
+                'limits': ['bounded Windows fixtures; prior physical device/model/native UI acceptance remains historical']}
+    atomic(release / 'verification.json', evidence)
+    atomic(release / 'release.json', {'format': 1, 'status': 'verified', 'id': identifier,
+           'commit': commit, 'files': files, 'schema': fingerprint,
+           'verification_sha256': digest(release / 'verification.json')})
+    verify_release(release)
+    print('Verified candidate: ' + identifier)
+
+def transition(identifier):
+    target = release_path(identifier)
+    candidate = verify_release(target)
+    state_path = HOME / 'state.json'
+    state = read(state_path) if state_path.exists() else {'current': None, 'previous': None}
+    data = HOME / 'data'
+    root = data / '.runtime'
+    if state.get('current') == identifier and not (HOME / 'transition.json').exists():
+        return
+    with exclusive(root / 'lifecycle.lock'):
+        if state.get('current'):
+            current = verify_release(release_path(state['current']))
+            if current['schema'] != candidate['schema'] or schema(root) != candidate['schema']:
+                raise RuntimeError('Schema incompatible: explicit reviewed migration required; no switch performed')
+        stamp = str(time.time_ns())
+        backup_data(data, HOME / 'snapshots' / stamp)
+        # Durable journal means an interrupted switch never silently launches old code.
+        atomic(HOME / 'transition.json', {'from': state.get('current'), 'to': identifier, 'snapshot': stamp})
+        log = HOME / 'snapshots' / stamp / 'transition.log'
+        broker(target, root, 'init', maintenance=True, log=log)
+        if schema(root) != candidate['schema']:
+            raise RuntimeError('Runtime schema differs; transition remains blocked for review')
+        broker(target, root, 'hold-for-update', maintenance=True, log=log)
+        broker(target, root, 'check-isolation', maintenance=True, log=log)
+        with sqlite3.connect(root / 'state.sqlite') as db:
+            row = db.execute("SELECT value FROM meta WHERE key='local_model'").fetchone()
+        if row:
+            manifest = root / 'managed-model.json'
+            atomic(manifest, json.loads(row[0]))
+            broker(target, root, 'configure-model', str(manifest), maintenance=True, log=log)
+        # Keep verified source aligned with the version being selected. Refuse dirty edits.
+        verified = HOME / 'verified'
+        if run(['git', 'status', '--porcelain'], verified).strip():
+            raise RuntimeError('Verified worktree was edited; preserve/commit changes before switching')
+        run(['git', 'checkout', '--detach', candidate['commit']], verified)
+        atomic(state_path, {'current': identifier, 'previous': state.get('current'), 'snapshot': stamp})
+        (HOME / 'transition.json').unlink()
+        print('Selected at closed-app boundary: ' + identifier)
+
+def launch():
+    if (HOME / 'transition.json').exists():
+        raise RuntimeError('Interrupted transition: inspect transition.json and retry promote with its target; no automatic recovery')
+    state = read(HOME / 'state.json')
+    release = release_path(state['current'])
+    verify_release(release)
+    env = os.environ.copy()
+    env['ASTRA_DATA_HOME'] = str(HOME / 'data')
+    env.pop('ASTRA_MAINTENANCE', None)
+    env.pop('ADAPTIVE_TEST_CRASH', None)
+    subprocess.run([str(release / EXES[2])], cwd=HOME / 'data', env=env, check=True)
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('action', choices=['build', 'promote', 'rollback', 'launch', 'status', 'backup-git'])
+    parser.add_argument('release', nargs='?')
+    args = parser.parse_args()
+    if args.action == 'build':
+        with exclusive(HOME / 'build.lock'):
+            build()
+    elif args.action == 'status':
+        print(json.dumps(read(HOME / 'state.json') if (HOME / 'state.json').exists() else {'current': None}, indent=2))
+    elif args.action == 'backup-git':
+        run(['git', 'push', 'local-backup', '--all'], SOURCE)
+        run(['git', 'push', 'local-backup', '--tags'], SOURCE)
+    else:
+        with exclusive(HOME / 'controller.lock'):
+            if args.action == 'launch':
+                launch()
+            elif args.action == 'rollback':
+                previous = read(HOME / 'state.json').get('previous')
+                if not previous:
+                    raise RuntimeError('No previous verified managed release; installed Astra remains untouched')
+                transition(previous)
+            else:
+                transition(args.release)
+
+if __name__ == '__main__':
+    try:
+        main()
+    except Exception as error:
+        print(str(error), file=sys.stderr)
+        sys.exit(1)

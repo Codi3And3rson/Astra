@@ -20,6 +20,8 @@ run('device_revoke',{'device':ID+'write','remove':True});assert not any(d['id']=
 assert call('status',r['proposal']['id'])['state']=='completed'
 report={'simulator_status':'PASS','tests':['GATT UUID validation','registered read','write denied without permission','approved write and readback','revocation','remove connection while retaining audit history'],'physical_device_verification':'INCOMPLETE'}
 try:
+ import os
+ if os.environ.get('ASTRA_OFFLINE_REGRESSION') == '1': raise RuntimeError('Physical discovery deliberately excluded from offline regression')
  r=run('device_discover',{'device':'discovery'});report['windows_discovery']=json.loads(r['receipt'])['result']
 except Exception as e:report['windows_discovery_error']=str(e)
 (P/'evidence/devices-acceptance.json').write_text(json.dumps(report,indent=2));print(json.dumps(report,indent=2))

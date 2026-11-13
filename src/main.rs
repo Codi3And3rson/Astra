@@ -552,6 +552,15 @@ fn run() -> Result<()> {
         )),
         "root must have no . or .. components"
     );
+    // Shared lifetime lease prevents promotion while any broker is running.
+    // Only the trusted release controller sets maintenance for its own child.
+    let _lifecycle = if root.join("managed-runtime.json").is_file()
+        && std::env::var_os("ASTRA_MAINTENANCE").is_none() {
+        use std::os::windows::fs::OpenOptionsExt;
+        Some(OpenOptions::new().read(true).write(true).create(true).truncate(false)
+            .share_mode(3).open(root.join("lifecycle.lock"))
+            .context("runtime is being updated")?)
+    } else {None};
     let command = arg(&args, 2)?;
     if command == "init" {
         return init(&root);
@@ -561,6 +570,21 @@ fn run() -> Result<()> {
     }
     let mut rt = Runtime::open(&root)?;
     match command {
+        "hold-for-update" => {
+            let _operation=operation_lock(&root)?;
+            use std::os::windows::fs::OpenOptionsExt;
+            let _scheduler=OpenOptions::new().write(true).create(true).truncate(false).share_mode(0)
+                .open(root.join("scheduler.lock"))?;
+            let tx=rt.db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+            tx.execute("INSERT INTO events(task,kind,time) SELECT id,'update_requires_review',?1 FROM tasks WHERE state IN ('approved','started')",[now()])?;
+            tx.execute("UPDATE tasks SET revoked=1,expires=0,state=CASE WHEN state='started' THEN 'outcome_unknown' ELSE 'revoked' END WHERE state IN ('approved','started')",[])?;
+            tx.execute("UPDATE routines SET active=0",[])?;
+            tx.execute("UPDATE routine_runs SET status='interrupted_requires_review' WHERE status='preparing'",[])?;
+            tx.execute("DELETE FROM meta WHERE key IN ('isolation_verified','model_isolation_verified')",[])?;
+            tx.execute("INSERT INTO events(task,kind,time) VALUES('runtime','version_transition_no_replay',?1)",[now()])?;
+            tx.commit()?;
+            println!("{}",serde_json::json!({"held":true,"automatic_retry":false,"routines":"paused"}));
+        }
         "tool-definitions" => println!("{}",include_str!("../protocols/tools.json")),
         "capabilities" => {
             let recorded: Option<String> = rt.db.query_row("SELECT value FROM meta WHERE key='isolation_verified'", [], |r| r.get(0)).optional()?;

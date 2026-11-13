@@ -3,10 +3,11 @@ use super::*;
 use std::io::Read;
 pub fn installed()->bool { std::env::current_exe().ok().is_some_and(|p|p.with_file_name("astra-install.json").is_file()) }
 pub fn broker(root:&Path)->PathBuf {
-    if installed(){std::env::current_exe().unwrap().with_file_name("adaptive-runtime.exe")}
+    if managed_root().is_some() || installed(){std::env::current_exe().unwrap().with_file_name("adaptive-runtime.exe")}
     else{root.join("target/release/adaptive-runtime.exe")}
 }
 pub fn initialize(root:&Path)->Result<(),String>{
+    if managed_root().is_some(){return Ok(());}
     if !installed(){return Ok(());}
     static READY:std::sync::OnceLock<Result<(),String>>=std::sync::OnceLock::new();
     READY.get_or_init(||{
@@ -39,7 +40,7 @@ pub fn select_model(root:&Path,path:&Path)->Result<Value,String>{
     if !path.is_absolute() || !path.is_file(){return Err("Select an existing Qwen3.5-9B-Q4_K_M.gguf file.".into());}
     const HASH:&str="03b74727a860a56338e042c4420bb3f04b2fec5734175f4cb9fa853daf52b7e8";
     if hash_file(path)?!=HASH{return Err("Model checksum does not match the verified Unsloth Qwen3.5-9B Q4_K_M release. The current model is unchanged.".into());}
-    let backend=if installed(){std::env::current_exe().unwrap().parent().unwrap().join("backend")}else{root.join("vendor/llama-b12110")};
+    let backend=if managed_root().is_some(){root.join("assets/backend")}else if installed(){std::env::current_exe().unwrap().parent().unwrap().join("backend")}else{root.join("vendor/llama-b12110")};
     let exe=backend.join("llama-completion.exe");
     // Build manifest from the installer-pinned backend catalog, never trust locally recomputed hashes.
     let catalog:Value=serde_json::from_str(include_str!("../../evidence/qwen35/backend-catalog.json")).map_err(|e|e.to_string())?;
@@ -80,4 +81,18 @@ pub fn installed_root(local_app_data:PathBuf)->PathBuf { local_app_data.join("As
   assert_eq!(installed_root(base.clone()),base.join("Astra Usability Preview 3"));
   assert_ne!(installed_root(base.clone()),base.join("Astra"));
  }
+}
+
+// Managed releases never discover mutable data through their source/build path.
+pub fn managed_root()->Option<PathBuf>{
+    if !std::env::current_exe().ok()?.with_file_name("release.json").is_file(){return None;}
+    let root=PathBuf::from(std::env::var_os("ASTRA_DATA_HOME").expect("Launch managed releases through Astra.ps1"));
+    assert!(root.is_absolute() && root.join("managed-runtime.json").is_file(),"Invalid managed runtime");
+    Some(root)
+}
+pub fn managed_lease(root:&Path)->std::io::Result<Option<fs::File>>{
+    use std::os::windows::fs::OpenOptionsExt;
+    if managed_root().is_none(){return Ok(None);}
+    fs::OpenOptions::new().read(true).write(true).create(true).truncate(false)
+        .share_mode(3).open(root.join(".runtime/lifecycle.lock")).map(Some)
 }
