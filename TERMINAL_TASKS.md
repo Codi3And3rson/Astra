@@ -1,0 +1,11 @@
+# Terminal task translation and outcomes
+
+The task form formerly serialized its text directly as a shell command. A prose request therefore reached PowerShell unchanged. The headless host drained Error records in its event handler and relied on HadErrors after invocation; this did not reliably preserve failure evidence. The task view called all completed dispatches Finished without a postcondition.
+
+Desktop folder requests now pass through terminal-propose before submission. The bounded translator supports `Create a desktop folder called: NAME.` (colon and final sentence period optional). It resolves the owner Desktop through the Windows shell folder API, including redirection, quotes the name as a PowerShell literal, and includes the absolute verification target in the immutable proposal. Unsupported common prose requests are rejected; this is not a general natural-language shell planner. Explicit shell commands remain available.
+
+The task page and native owner dialog show the generated command and verification target. Approval, digest binding, revocation, history, single dispatch and receipt storage remain unchanged. No ACL or AppContainer capability is added. Folder creation may therefore fail on an unenrolled Desktop. There is no owner-side fallback or automatic retry.
+
+The host independently records Error stream events even when drained, and verifies directory attributes after successful execution using its existing AppContainer token. Access denied and missing targets fail verification. A successful directory postcondition is recorded as task_succeeded only when execution also exits zero without timeout, cancellation or output overflow. Arbitrary commands without a postcondition are shown as execution completed, task unverified. Historical receipts are not rewritten or retroactively verified.
+
+Offline regressions cover quoted names, Desktop proposal translation without mutating the real Desktop, nonterminating errors followed by exit zero, invalid commands, inaccessible/missing verification targets, and creation and verification in an explicitly enrolled synthetic project. Full native owner approval of a Desktop task remains an interactive acceptance step; do not grant new permissions merely to make it pass.
