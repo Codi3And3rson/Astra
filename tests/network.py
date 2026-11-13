@@ -34,7 +34,7 @@ for kind in ['local','lan_device']:
  run('endpoint_revoke',{'endpoint':endpoint});run('endpoint_call',{'endpoint':endpoint,'path':'/status'},expected=1)
 run('research_fetch',{'urls':[f'http://127.0.0.1:{server.server_port}/status']},expected=1)
 endpoint=ID+'authenticated'
-run('endpoint_register',{'id':endpoint,'kind':'integration','base_url':f'http://127.0.0.1:{server.server_port}','authenticated':True,'operations':[{'method':'GET','path':'/bearer'},{'method':'POST','path':'/write'}]})
+run('endpoint_register',{'id':endpoint,'kind':'local','base_url':f'http://127.0.0.1:{server.server_port}','authenticated':True,'operations':[{'method':'GET','path':'/bearer'},{'method':'POST','path':'/write'}]})
 call('credential-set',endpoint,secret=Server.token)
 with sqlite3.connect(ROOT/'state.sqlite') as db:
  assert Server.token.encode() not in db.execute('SELECT encrypted FROM credentials WHERE id=?',(endpoint,)).fetchone()[0]
@@ -45,7 +45,7 @@ with sqlite3.connect(ROOT/'state.sqlite') as db:
  assert db.execute('SELECT COUNT(*) FROM credentials WHERE id=?',(endpoint,)).fetchone()[0]==0
 server.shutdown()
 report={'local_status':'PASS','tests':['local HTTP fixture','LAN adapter simulator','operation permissions','redirect denial','origin escape denial','revocation','research SSRF denial'],'physical_LAN':'not verified'}
-report['tests'].append('loopback integration DPAPI authentication, approved write, redaction and credential revocation')
+report['tests'].append('loopback service DPAPI authentication, approved write, redaction and credential revocation')
 if os.environ.get('ASTRA_OFFLINE_REGRESSION')=='1':
  report['public_status']='NOT TESTED';report['public_reason']='Excluded from offline build; loopback results are not public-network evidence'
  (P/'evidence/network-acceptance.json').write_text(json.dumps(report,indent=2));print(json.dumps(report,indent=2))
