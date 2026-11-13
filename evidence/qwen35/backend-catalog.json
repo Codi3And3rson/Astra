@@ -1,0 +1,162 @@
+[
+  {
+    "name": "llama-completion.exe",
+    "sha256": "77eccc6573956cb4b0cd75d18039879f1825981caa2d4d7f21fe02683939ef68"
+  },
+  {
+    "name": "ggml-base.dll",
+    "sha256": "3a0399fa51102a86824255beda9d021ea7e8cd2bd8ca448a43a9a80aa4829290"
+  },
+  {
+    "name": "ggml-cpu-alderlake.dll",
+    "sha256": "1de7a0d14d70bd741f2e4cdfa959176fee26680d6fbc78c717c0bd19e20b6233"
+  },
+  {
+    "name": "ggml-cpu-cannonlake.dll",
+    "sha256": "1451909b84c223739247088a0e03db0f89bcd83461f2af43f53d794727afddcd"
+  },
+  {
+    "name": "ggml-cpu-cascadelake.dll",
+    "sha256": "74d79278bd20143d3e7deeb2b5c033555f9d621016a7152b5190a2fcbf30265c"
+  },
+  {
+    "name": "ggml-cpu-cooperlake.dll",
+    "sha256": "737f0e96f23ca7d66c8dc55eace36ebbfd47770a9a228c804ffff5bf66f933a8"
+  },
+  {
+    "name": "ggml-cpu-haswell.dll",
+    "sha256": "85d9ffd6f84fd0ec01586420b935ac4d5a5c9a1ab76b533eb3ddc060c1fe2869"
+  },
+  {
+    "name": "ggml-cpu-icelake.dll",
+    "sha256": "41ca727e74b171983ea9afe0250553706c09225c10a8c6ad72a619f9189279a8"
+  },
+  {
+    "name": "ggml-cpu-ivybridge.dll",
+    "sha256": "39752b7667cb34b3bbd06178fac83803f6089771d43873a9c81015d2a98c280b"
+  },
+  {
+    "name": "ggml-cpu-piledriver.dll",
+    "sha256": "65bef2ae4f69256d9aff053a6fff1abdbd33acdbc51ede863d8bc5bd43c53ee8"
+  },
+  {
+    "name": "ggml-cpu-sandybridge.dll",
+    "sha256": "5359624dee5670cb299c08f4a49347f7a6f4d0df35ed4c0a91164e4d771b3e23"
+  },
+  {
+    "name": "ggml-cpu-sapphirerapids.dll",
+    "sha256": "a7a395d0e49f182240c9a2ed1d623398911506bdae418baf161354541aa06a89"
+  },
+  {
+    "name": "ggml-cpu-skylakex.dll",
+    "sha256": "6bd53dc5731c5b9e4d3fbf98a9dc5b3ce76d357be9a579bc6c8cedac035462e8"
+  },
+  {
+    "name": "ggml-cpu-sse42.dll",
+    "sha256": "1e1700e6b6eef26b6abb0bc68669b6ee9fdad2b8d00058e491cb5160eb54afc2"
+  },
+  {
+    "name": "ggml-cpu-x64.dll",
+    "sha256": "81877c8787f9d5680b990f4cf5f8b89ba5b02ee5064b36abfd53d9d2ffb50916"
+  },
+  {
+    "name": "ggml-cpu-zen4.dll",
+    "sha256": "b5c1eec79e83878303acfa774f1275d9e025493b2c23f2a01af09fe985cdc21a"
+  },
+  {
+    "name": "ggml-rpc.dll",
+    "sha256": "6f7508cdb895ba2d5cba72ade374ba04a3bf408da0c8f0203ac9de9ec5993ebf"
+  },
+  {
+    "name": "ggml.dll",
+    "sha256": "06dfdff8b7b834c757ec5b5411abfc0f732604fb595eaaffbdc6da563523e8a1"
+  },
+  {
+    "name": "libomp.dll",
+    "sha256": "a12116ba72d1d6820407cf30be23da04ce79d6bb8a71a5ee71759c5a1faa6f1c"
+  },
+  {
+    "name": "llama-batched-bench-impl.dll",
+    "sha256": "c6ebea5727fa9389ffa863831f594d0f8e12be52078b72ff3ddf96846d56e8e0"
+  },
+  {
+    "name": "llama-bench-impl.dll",
+    "sha256": "da476f661ea0f7c1944528b2a41e746e61ff5b31830b6493be76ab8efd72f0cc"
+  },
+  {
+    "name": "llama-cli-impl.dll",
+    "sha256": "d717cbcf8165393d29fda98282018c777de028306f407bc5894eb05f3788474b"
+  },
+  {
+    "name": "llama-common.dll",
+    "sha256": "0898e517843e4478b5178621dc878552b4d40a4d47d7b6f1775e7897f4e2344e"
+  },
+  {
+    "name": "llama-completion-impl.dll",
+    "sha256": "e817efece35b0aa03b4527054638d6e576ba1c36df82a33eabfc834fa70bfac4"
+  },
+  {
+    "name": "llama-fit-params-impl.dll",
+    "sha256": "563c26491a23411f36fff5ba862a3d8adf1d9c71e432bc64bd50dc705bb88da3"
+  },
+  {
+    "name": "llama-perplexity-impl.dll",
+    "sha256": "07f127d8dc44b0c47b0502bb2f370a1d93c24a8fae88e82a69e8de6e47a677b3"
+  },
+  {
+    "name": "llama-quantize-impl.dll",
+    "sha256": "df915f459101d6c36362298721537b4a28312d985a47a1422ca26868afedda44"
+  },
+  {
+    "name": "llama-server-impl.dll",
+    "sha256": "c5d306bdcad1c4011f18a1c01ae2fcdca48a197af0d421c2931ace2cfb487fc6"
+  },
+  {
+    "name": "llama.dll",
+    "sha256": "211b91d86e67c49f12eb97992b45ae4c2fc797d6edab48637835a877c808890e"
+  },
+  {
+    "name": "mtmd.dll",
+    "sha256": "74a3cace50f6c545cc66e4dc05e2aecf465f146ea1b4000376cd9834598a3e14"
+  },
+  {
+    "name": "concrt140.dll",
+    "sha256": "2405355f0a58067b258f8df33c327e3a3d716eaac5a3a5aebb757842d85bd376"
+  },
+  {
+    "name": "msvcp140.dll",
+    "sha256": "0f885b509a685d2bbfa652fed26b5fb31d88fbdab0a978c641d1c7b8aa460aa9"
+  },
+  {
+    "name": "msvcp140_1.dll",
+    "sha256": "bfad5aef4c63a669e3c140655cdfdf395b6c979b400a447bd5dcb65ed8826c3d"
+  },
+  {
+    "name": "msvcp140_2.dll",
+    "sha256": "3ea06f0ee098b4823cb79599df3780e7f23cce52c19aac31d2a0d47efe33a5e9"
+  },
+  {
+    "name": "msvcp140_atomic_wait.dll",
+    "sha256": "640b2aefced484d0368eea5bdd06addd0658a3a70a49256e560d6923b404a479"
+  },
+  {
+    "name": "msvcp140_codecvt_ids.dll",
+    "sha256": "f2069a52880ec885ee7f0511186100eb7fada0411a2b4948fafea7735b878a18"
+  },
+  {
+    "name": "vccorlib140.dll",
+    "sha256": "19839407c3fdbc824e5bce189bf68ddf8097f12ec28b757797ffa0415c144ddd"
+  },
+  {
+    "name": "vcruntime140.dll",
+    "sha256": "d5e4d9a3e835fa679450145d6a7d94e36573a509317111904d9b3712c30d9066"
+  },
+  {
+    "name": "vcruntime140_1.dll",
+    "sha256": "1f2d41c4aa5db0bc33ebf7b66d72943a817d7ce6cbe880502a9403823633093f"
+  },
+  {
+    "name": "vcruntime140_threads.dll",
+    "sha256": "219915cf20822f34d5e7c1fdd4e21ae7f3396881096c51036225fb8f84b47afa"
+  }
+]

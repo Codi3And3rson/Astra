@@ -1,0 +1,11 @@
+import assert from 'node:assert/strict';
+import {compareLines,editComparison,buildSteps,draftPayload,readableConnections} from '../.checkpoints/usability-v3/desktop/frontend/usability_finish.js';
+const lines=compareLines('old\nsame','new\nsame\nadded');assert.deepEqual(lines.map(l=>l.kind),['changed','unchanged','added']);
+const read={proposal:{id:'read',action:'project_read',content:JSON.stringify({project:'p',path:'a.txt'})},state:'completed',receipt:JSON.stringify({result:{sha256:'a'.repeat(64),text:'old<script>'}})};
+const edit={proposal:{action:'project_edit',content:JSON.stringify({project:'p',path:'a.txt',expected_sha256:'a'.repeat(64),replacement:'new<script>'})}};
+assert.match(editComparison(edit,[read]),/Previously read/);assert.doesNotMatch(editComparison(edit,[read]),/<script>/);assert.match(editComparison(edit,[]),/not available/);
+const steps=buildSteps([{action:'create_note',text:'note'},{action:'project_read',target:'p',path:'a.txt'},{action:'device_query',target:'controller'},{action:'endpoint_call',target:'pi',path:'/state',method:'PUT',text:'{"value":0}'}]);assert.equal(steps.length,4);assert.deepEqual(JSON.parse(steps[3].content),{endpoint:'pi',method:'PUT',path:'/state',body:'{"value":0}'});assert.throws(()=>buildSteps([{action:'shell',text:'bad'}]));assert.throws(()=>buildSteps([]));assert.throws(()=>buildSteps([{action:'project_read',target:'',path:'x'}]));
+const data=draftPayload({command:'draft'},{op:{'field-path':'a.txt','credential-secret':'SECRET','field-password':'SECRET'}},'task','taskflow',{});assert(!JSON.stringify(data).includes('SECRET'));assert.equal(data.flowId,'task');
+const t={proposal:{id:'inspect',action:'device_inspect'},state:'completed'},r={result:{services:[{uuid:'service',status:'GattCommunicationStatus(0)',characteristics:[{uuid:'00002a19-test',properties:'GattCharacteristicProperties(18)'},{uuid:'write-only',properties:'GattCharacteristicProperties(8)'}]}]}};
+const html=readableConnections(t,r);assert.match(html,/Read battery level/);assert.doesNotMatch(html,/write-only/);assert.match(html,/does not pair or write/);
+console.log('PASS: exact before/after comparison, absent-source honesty, escaped file content, mixed workflow payloads/validation, credential-field exclusion, task restoration data, read-only discovered-characteristic setup.');

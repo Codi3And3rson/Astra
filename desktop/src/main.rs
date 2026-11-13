@@ -1,0 +1,241 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+mod setup;
+use serde_json::{Value, json};
+use sha2::{Digest,Sha256};
+use std::{path::{Path,PathBuf}, process::Command, os::windows::process::CommandExt, sync::{Mutex,atomic::{AtomicBool,Ordering}}, fs};
+use windows_sys::Win32::{UI::WindowsAndMessaging::*, System::SystemInformation::{GlobalMemoryStatusEx,MEMORYSTATUSEX}};
+use tauri::Manager;
+
+struct Bridge { root: PathBuf, busy: AtomicBool, serial: Mutex<()>, active: Mutex<Option<String>> }
+fn digest(bytes: &[u8])->String { format!("{:x}",Sha256::digest(bytes)) }
+fn root()->PathBuf {
+    if setup::installed(){return PathBuf::from(std::env::var_os("LOCALAPPDATA").expect("LocalAppData unavailable")).join("Astra");}
+    if let Ok(exe)=std::env::current_exe(){ for dir in exe.ancestors().skip(1){ if dir.join(".runtime/state.sqlite").is_file() && dir.join("target/release/adaptive-runtime.exe").is_file(){return dir.into();} } }
+    Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap().into()
+}
+fn cli(root:&Path,args:&[&str])->Result<Value,String> {
+    let p=Command::new(setup::broker(root))
+        .arg("--root").arg(root.join(".runtime")).args(args)
+        .env_remove("ADAPTIVE_TEST_CRASH").creation_flags(0x08000000)
+        .output().map_err(|e|format!("Runtime unavailable: {e}"))?;
+    if !p.status.success(){return Err(String::from_utf8_lossy(&p.stderr).trim().to_owned());}
+    serde_json::from_slice(&p.stdout).map_err(|e|format!("Invalid runtime response: {e}"))
+}
+fn integrity(root:&Path)->Value {
+    let result=(||->Result<Value,Box<dyn std::error::Error>>{
+        let db=rusqlite::Connection::open_with_flags(root.join(".runtime/state.sqlite"),rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+        let value=|key:&str|->String{db.query_row("SELECT value FROM meta WHERE key=?1",[key],|r|r.get::<_,String>(0)).unwrap_or_default()};
+        let boundary=digest(format!("{}:{}",digest(&fs::read(setup::broker(root))?),digest(&fs::read(root.join(".runtime/bin/adaptive-worker.exe"))?)).as_bytes());
+        let model=value("local_model");
+        let model_ok=!model.is_empty() && value("model_isolation_verified")==digest(format!("{boundary}:{model}").as_bytes());
+        Ok(json!({"runtime":value("isolation_verified")==boundary,"model":model_ok,"model_configured":!model.is_empty(),"kind":"recorded evidence matched to current binary hashes"}))
+    })();
+    result.unwrap_or_else(|e|json!({"runtime":false,"model":false,"error":e.to_string(),"kind":"unavailable"}))
+}
+fn memory()->Value { unsafe {let mut m:MEMORYSTATUSEX=std::mem::zeroed();m.dwLength=std::mem::size_of::<MEMORYSTATUSEX>() as u32;if GlobalMemoryStatusEx(&mut m)!=0{json!({"total":m.ullTotalPhys,"available":m.ullAvailPhys,"load":m.dwMemoryLoad})}else{Value::Null}} }
+
+#[tauri::command]
+async fn snapshot(state:tauri::State<'_,Bridge>)->Result<Value,String>{
+    let root=state.root.clone(); let busy=state.busy.load(Ordering::SeqCst);
+    tauri::async_runtime::spawn_blocking(move||{
+        setup::initialize(&root)?;
+        let tasks=cli(&root,&["status"])?;
+        let capabilities=cli(&root,&["capabilities"]).unwrap_or_else(|_|json!([]));
+        let workspaces=json!({"projects":cli(&root,&["projects"]).ok(),"routines":cli(&root,&["routines"]).ok(),"endpoints":cli(&root,&["endpoints"]).ok(),"devices":cli(&root,&["devices"]).ok(),"workflows":cli(&root,&["workflows"]).ok()});
+        let events=cli(&root,&["events"])?;
+        let memories=cli(&root,&["recall",""])?;
+        let evidence=fs::read(root.join("evidence/checkpoint-3.json")).ok().and_then(|b|serde_json::from_slice::<Value>(&b).ok());
+        Ok(json!({"workspaces":workspaces,"capabilities":capabilities,"tasks":tasks,"events":events,"memories":memories,"integrity":integrity(&root),"memory":memory(),"busy":busy,"benchmark":evidence,"root":root,"connected":true,"model":setup::configuration(&root)}))
+    }).await.map_err(|e|e.to_string())?
+}
+#[tauri::command]
+async fn infer(instruction:String,state:tauri::State<'_,Bridge>)->Result<Value,String>{
+    if instruction.trim().is_empty() || instruction.len()>4096 || instruction.contains('\0'){return Err("Please keep the complete request within 4,096 UTF-8 bytes.".into());}
+    if state.busy.swap(true,Ordering::SeqCst){return Err("A model request is already running. Please wait for its result.".into());}
+    let id=format!("desktop-{}",std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos());
+    *state.active.lock().map_err(|e|e.to_string())?=Some(id.clone());
+    let root=state.root.clone();
+    let parent=std::process::id().to_string();
+    let run_id=id.clone();
+    let result=tauri::async_runtime::spawn_blocking(move||cli(&root,&["infer",&run_id,&instruction,&parent])).await.map_err(|e|e.to_string());
+    let mut active=state.active.lock().map_err(|e|e.to_string())?;
+    let cancelled=state.root.join(format!(".runtime/cancel-{id}")).exists();
+    *active=None;
+    state.busy.store(false,Ordering::SeqCst);
+    if cancelled { return Ok(json!({"cancelled":true})); }
+    result?
+}
+#[tauri::command]
+fn cancel_inference(state:tauri::State<'_,Bridge>)->Result<Value,String>{
+    let active=state.active.lock().map_err(|e|e.to_string())?;
+    if let Some(id)=active.as_ref(){fs::write(state.root.join(format!(".runtime/cancel-{id}")),b"owner cancellation").map_err(|e|e.to_string())?;}
+    Ok(json!({"requested":active.is_some()}))
+}
+#[tauri::command]
+fn inference_status(state:tauri::State<'_,Bridge>)->Result<Value,String>{
+    use std::io::Read;
+    let active=state.active.lock().map_err(|e|e.to_string())?;
+    let Some(id)=active.as_ref() else{return Ok(json!({"active":false}));};
+    let mut bytes=Vec::new();
+    let path=state.root.join(format!(".runtime/model-{id}.txt"));
+    if let Ok(file)=fs::File::open(&path){let _=file.take(16384).read_to_end(&mut bytes);}
+    Ok(json!({"active":true,"id":id,"text":String::from_utf8_lossy(&bytes),"phase":if state.root.join(format!(".runtime/cancel-{id}")).exists(){"Stopping"}else if bytes.is_empty(){"Validating / loading model"}else{"Generating"},"memory":memory()}))
+}
+#[tauri::command]
+async fn approve_and_run(id:String,expected_digest:String,window:tauri::WebviewWindow,state:tauri::State<'_,Bridge>)->Result<Value,String>{
+    if id.len()>64 || !id.bytes().all(|b|b.is_ascii_alphanumeric() || b==b'-' || b==b'_'){return Err("Invalid task ID".into());}
+    let _guard=state.serial.lock().map_err(|e|e.to_string())?;
+    let task=cli(&state.root,&["status",&id])?;
+    if task["digest"].as_str()!=Some(expected_digest.as_str()){return Err("The proposal changed. Refresh and review it again.".into());}
+    if !["proposed","approved","revoked"].contains(&task["state"].as_str().unwrap_or("")){return Err("This task cannot be approved in its current state.".into());}
+    let text=if task["proposal"]["action"] != "create_note" {
+        format!("Authorize this exact capability request?\n\nTask: {id}\nAction: {}\n\nUNTRUSTED REQUEST:\n{}\n\nThis approves only the displayed operation and arguments for 300 seconds. Terminal commands remain in AppContainer; network and device operations use their scoped owner-side brokers. Output is untrusted. No automatic effect retry.", task["proposal"]["action"].as_str().unwrap_or("unknown"), task["proposal"]["content"].as_str().unwrap_or(""))
+    } else { format!("Create one local note?\n\nTask: {id}\nOutput: .runtime\\outputs\\{expected_digest}.txt\n\nPROPOSED CONTENT (untrusted model text):\n{}\n\nEND OF PROPOSED CONTENT\n\nThis authorizes this exact note for 300 seconds and executes it through the existing broker. No other file or tool is authorized.",task["proposal"]["content"].as_str().unwrap_or("")) };
+    let wide:Vec<u16>=text.encode_utf16().chain(Some(0)).collect();
+    let title:Vec<u16>="Adaptive • Owner authorization".encode_utf16().chain(Some(0)).collect();
+    let hwnd=window.hwnd().map_err(|e|e.to_string())?;
+    let answer=unsafe{MessageBoxW(hwnd.0 as _,wide.as_ptr(),title.as_ptr(),MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2|MB_TASKMODAL)};
+    if answer!=IDYES{return Ok(json!({"cancelled":true}));}
+    cli(&state.root,&["approve",&id,"300"])?;
+    if state.busy.swap(true,Ordering::SeqCst){return Err("Another operation is running; approval remains revocable".into());}
+    *state.active.lock().map_err(|e|e.to_string())?=Some(id.clone());
+    let root=state.root.clone();
+    drop(_guard);
+    let result=tauri::async_runtime::spawn_blocking(move||cli(&root,&["run",&id])).await.map_err(|e|e.to_string());
+    *state.active.lock().map_err(|e|e.to_string())?=None;state.busy.store(false,Ordering::SeqCst);result?
+}
+#[tauri::command]
+fn pick_model(window:tauri::WebviewWindow)->Result<Option<String>,String>{
+    use windows_sys::Win32::UI::Controls::Dialogs::*;
+    let mut buffer=vec![0u16;32768];
+    let filter:Vec<u16>="GGUF model\0*.gguf\0\0".encode_utf16().collect();
+    let mut dialog:OPENFILENAMEW=unsafe{std::mem::zeroed()};
+    dialog.lStructSize=std::mem::size_of::<OPENFILENAMEW>() as u32;
+    dialog.hwndOwner=window.hwnd().map_err(|e|e.to_string())?.0 as _;
+    dialog.lpstrFile=buffer.as_mut_ptr();dialog.nMaxFile=buffer.len() as u32;dialog.lpstrFilter=filter.as_ptr();
+    dialog.Flags=OFN_FILEMUSTEXIST|OFN_PATHMUSTEXIST|OFN_NOCHANGEDIR|OFN_DONTADDTORECENT;
+    if unsafe{GetOpenFileNameW(&mut dialog)}==0 {
+        let error=unsafe{CommDlgExtendedError()};
+        if error!=0{return Err(format!("Unable to open model picker: {error}"));}
+        return Ok(None);
+    }
+    let len=buffer.iter().position(|c|*c==0).unwrap_or(buffer.len());
+    Ok(Some(String::from_utf16_lossy(&buffer[..len])))
+}
+#[tauri::command]
+async fn select_model(path:String,state:tauri::State<'_,Bridge>)->Result<Value,String>{
+    if state.busy.swap(true,Ordering::SeqCst){return Err("Wait for the active operation to finish.".into());}
+    let root=state.root.clone();
+    let result=tauri::async_runtime::spawn_blocking(move||setup::select_model(&root,Path::new(&path))).await.map_err(|e|e.to_string());
+    state.busy.store(false,Ordering::SeqCst);
+    result?
+}
+#[tauri::command]
+async fn propose(content:String,state:tauri::State<'_,Bridge>)->Result<Value,String>{
+    validate_content(&content)?;
+    let id=format!("desktop-{}",std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos());
+    let root=state.root.clone();
+    tauri::async_runtime::spawn_blocking(move||cli(&root,&["propose",&id,&content])).await.map_err(|e|e.to_string())?
+}
+#[tauri::command]
+async fn propose_terminal(request:String,state:tauri::State<'_,Bridge>)->Result<Value,String>{
+    validate_content(&request)?;
+    let id=format!("terminal-{}",std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos());
+    let root=state.root.clone();
+    tauri::async_runtime::spawn_blocking(move||cli(&root,&["terminal-propose",&id,&request])).await.map_err(|e|e.to_string())?
+}
+#[tauri::command]
+async fn cancel_terminal(id:String,state:tauri::State<'_,Bridge>)->Result<Value,String>{
+    let root=state.root.clone();
+    tauri::async_runtime::spawn_blocking(move||cli(&root,&["cancel-task",&id])).await.map_err(|e|e.to_string())?
+}
+#[tauri::command]
+async fn tool_propose(action:String,content:String,state:tauri::State<'_,Bridge>)->Result<Value,String>{
+    validate_content(&content)?;
+    let id=format!("tool-{}",std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos());let root=state.root.clone();
+    tauri::async_runtime::spawn_blocking(move||cli(&root,&["tool-propose",&id,&action,&content])).await.map_err(|e|e.to_string())?
+}
+#[tauri::command]
+async fn plan_tool(action:String,instruction:String,state:tauri::State<'_,Bridge>)->Result<Value,String>{
+    validate_content(&instruction)?;
+    if state.busy.swap(true,Ordering::SeqCst){return Err("An operation is already running".into());}
+    let id=format!("plan-{}",std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos());
+    *state.active.lock().map_err(|e|e.to_string())?=Some(id.clone());let root=state.root.clone();let parent=std::process::id().to_string();
+    let result=tauri::async_runtime::spawn_blocking(move||cli(&root,&["plan-tool",&id,&action,&instruction,&parent])).await.map_err(|e|e.to_string());
+    *state.active.lock().map_err(|e|e.to_string())?=None;state.busy.store(false,Ordering::SeqCst);result?
+}
+#[tauri::command]
+async fn source_report(source_ids:String,question:String,state:tauri::State<'_,Bridge>)->Result<Value,String>{
+    validate_content(&question)?;
+    if state.busy.swap(true,Ordering::SeqCst){return Err("An operation is already running".into());}
+    let id=format!("report-{}",std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos());
+    *state.active.lock().map_err(|e|e.to_string())?=Some(id.clone());let root=state.root.clone();let parent=std::process::id().to_string();
+    let result=tauri::async_runtime::spawn_blocking(move||cli(&root,&["source-report",&id,&source_ids,&question,&parent])).await.map_err(|e|e.to_string());
+    *state.active.lock().map_err(|e|e.to_string())?=None;state.busy.store(false,Ordering::SeqCst);result?
+}
+#[tauri::command]
+async fn routine_control(id:String,operation:String,state:tauri::State<'_,Bridge>)->Result<Value,String>{
+    let root=state.root.clone();tauri::async_runtime::spawn_blocking(move||cli(&root,&["routine-control",&id,&operation])).await.map_err(|e|e.to_string())?
+}
+#[tauri::command]
+async fn credential_set(id:String,secret:String,state:tauri::State<'_,Bridge>)->Result<Value,String>{
+    if secret.is_empty()||secret.len()>4096{return Err("Credential size limit".into());}
+    let root=state.root.clone();
+    tauri::async_runtime::spawn_blocking(move||{
+        use std::io::Write;
+        let mut child=Command::new(setup::broker(&root)).arg("--root").arg(root.join(".runtime")).args(["credential-set",&id]).creation_flags(0x08000000)
+            .stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped()).spawn().map_err(|e|e.to_string())?;
+        child.stdin.take().ok_or("Credential input unavailable")?.write_all(secret.as_bytes()).map_err(|e|e.to_string())?;
+        let result=child.wait_with_output().map_err(|e|e.to_string())?;if !result.status.success(){return Err(String::from_utf8_lossy(&result.stderr).into_owned());}
+        serde_json::from_slice(&result.stdout).map_err(|e|e.to_string())
+    }).await.map_err(|e|e.to_string())?
+}
+fn validate_content(content:&str)->Result<(),String>{
+    if content.trim().is_empty() || content.len()>4096 || content.contains('\0'){
+        return Err("Enter note content within 4,096 UTF-8 bytes, without NUL characters.".into());
+    }
+    Ok(())
+}
+#[tauri::command]
+async fn search_memory(query:String,state:tauri::State<'_,Bridge>)->Result<Value,String>{
+    if query.len()>4096 || query.contains('\0'){return Err("Search must be within 4,096 UTF-8 bytes, without NUL characters.".into());}
+    let root=state.root.clone();
+    tauri::async_runtime::spawn_blocking(move||cli(&root,&["recall",&query])).await.map_err(|e|e.to_string())?
+}
+#[tauri::command]
+async fn revoke(id:String,state:tauri::State<'_,Bridge>)->Result<Value,String>{
+    let root=state.root.clone();
+    tauri::async_runtime::spawn_blocking(move||cli(&root,&["revoke",&id])).await.map_err(|e|e.to_string())?
+}
+fn main(){
+    tauri::Builder::default().manage(Bridge{root:root(),busy:AtomicBool::new(false),serial:Mutex::new(()),active:Mutex::new(None)})
+        .setup(|app|{
+            let root=app.state::<Bridge>().root.clone();
+            std::thread::spawn(move||{loop{std::thread::sleep(std::time::Duration::from_secs(30));let _=cli(&root,&["routine-tick"]);}});
+            Ok(())
+        })
+        .on_window_event(|window,event|{if let tauri::WindowEvent::CloseRequested{api,..}=event {
+            let state=window.state::<Bridge>();
+            if state.busy.load(Ordering::SeqCst){
+                api.prevent_close();
+                if let Ok(active)=state.active.lock(){if let Some(id)=active.as_ref(){let _=fs::write(state.root.join(format!(".runtime/cancel-{id}")),b"shutdown");}}
+                let app=window.app_handle().clone();
+                std::thread::spawn(move||{while app.state::<Bridge>().busy.load(Ordering::SeqCst){std::thread::sleep(std::time::Duration::from_millis(50));}app.exit(0);});
+            }
+        }})
+        .invoke_handler(tauri::generate_handler![snapshot,infer,propose,tool_propose,plan_tool,source_report,routine_control,credential_set,propose_terminal,cancel_terminal,search_memory,approve_and_run,revoke,cancel_inference,inference_status,select_model,pick_model])
+        .run(tauri::generate_context!()).expect("Unable to open Adaptive desktop");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn note_limits_use_utf8_bytes() {
+        assert!(validate_content(&"😀".repeat(1024)).is_ok());
+        assert!(validate_content(&"😀".repeat(1025)).is_err());
+        assert!(validate_content(" \n ").is_err());
+        assert!(validate_content("a\0b").is_err());
+        assert!(validate_content("A useful note").is_ok());
+    }
+}

@@ -1,0 +1,954 @@
+{
+  "version": 1,
+  "tools": [
+    {
+      "action": "create_note",
+      "arguments": {
+        "type": "string",
+        "maxLength": 4096
+      },
+      "approval": "exact immutable proposal; no implicit authority from model or remote content"
+    },
+    {
+      "action": "terminal",
+      "arguments": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "shell",
+          "command",
+          "directory",
+          "timeout_seconds"
+        ],
+        "properties": {
+          "shell": {
+            "type": "string",
+            "enum": [
+              "cmd",
+              "powershell"
+            ]
+          },
+          "command": {
+            "type": "string",
+            "maxLength": 3000
+          },
+          "directory": {
+            "type": "string"
+          },
+          "timeout_seconds": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 60
+          }
+        }
+      },
+      "approval": "exact immutable proposal; no implicit authority from model or remote content"
+    },
+    {
+      "action": "project_register",
+      "arguments": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "project",
+          "path"
+        ],
+        "properties": {
+          "project": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "query": {
+            "type": "string"
+          },
+          "expected_sha256": {
+            "type": "string"
+          },
+          "replacement": {
+            "type": "string",
+            "maxLength": 3000
+          }
+        }
+      },
+      "approval": "exact immutable proposal; no implicit authority from model or remote content"
+    },
+    {
+      "action": "project_revoke",
+      "arguments": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "project"
+        ],
+        "properties": {
+          "project": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "query": {
+            "type": "string"
+          },
+          "expected_sha256": {
+            "type": "string"
+          },
+          "replacement": {
+            "type": "string",
+            "maxLength": 3000
+          }
+        }
+      },
+      "approval": "exact immutable proposal; no implicit authority from model or remote content"
+    },
+    {
+      "action": "project_index",
+      "arguments": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "project"
+        ],
+        "properties": {
+          "project": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "query": {
+            "type": "string"
+          },
+          "expected_sha256": {
+            "type": "string"
+          },
+          "replacement": {
+            "type": "string",
+            "maxLength": 3000
+          }
+        }
+      },
+      "approval": "exact immutable proposal; no implicit authority from model or remote content"
+    },
+    {
+      "action": "project_read",
+      "arguments": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "project",
+          "path"
+        ],
+        "properties": {
+          "project": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "query": {
+            "type": "string"
+          },
+          "expected_sha256": {
+            "type": "string"
+          },
+          "replacement": {
+            "type": "string",
+            "maxLength": 3000
+          }
+        }
+      },
+      "approval": "exact immutable proposal; no implicit authority from model or remote content"
+    },
+    {
+      "action": "project_search",
+      "arguments": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "project"
+        ],
+        "properties": {
+          "project": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "query": {
+            "type": "string"
+          },
+          "expected_sha256": {
+            "type": "string"
+          },
+          "replacement": {
+            "type": "string",
+            "maxLength": 3000
+          }
+        }
+      },
+      "approval": "exact immutable proposal; no implicit authority from model or remote content"
+    },
+    {
+      "action": "project_edit",
+      "arguments": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "project",
+          "path",
+          "expected_sha256",
+          "replacement"
+        ],
+        "properties": {
+          "project": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "query": {
+            "type": "string"
+          },
+          "expected_sha256": {
+            "type": "string"
+          },
+          "replacement": {
+            "type": "string",
+            "maxLength": 3000
+          }
+        }
+      },
+      "approval": "exact immutable proposal; no implicit authority from model or remote content"
+    },
+    {
+      "action": "routine_save",
+      "arguments": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "first_run",
+          "interval_seconds",
+          "steps"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "first_run": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "interval_seconds": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "event": {
+            "type": "string",
+            "maxLength": 64
+          },
+          "authorize_reads": {
+            "type": "boolean"
+          },
+          "max_read_retries": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 3
+          },
+          "steps": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "action",
+                "content"
+              ],
+              "properties": {
+                "action": {
+                  "type": "string",
+                  "enum": [
+                    "create_note",
+                    "terminal",
+                    "project_register",
+                    "project_revoke",
+                    "project_index",
+                    "project_read",
+                    "project_search",
+                    "project_edit",
+                    "routine_save",
+                    "research_fetch",
+                    "research_search",
+                    "lan_discover",
+                    "endpoint_register",
+                    "endpoint_revoke",
+                    "endpoint_call",
+                    "device_register",
+                    "device_discover",
+                    "device_inspect",
+                    "device_pair",
+                    "device_query",
+                    "device_command",
+                    "device_revoke",
+                    "workflow_plan"
+                  ]
+                },
+                "content": {
+                  "type": "string",
+                  "maxLength": 4096
+                }
+              }
+            },
+            "minItems": 1,
+            "maxItems": 8
+          }
+        }
+      },
+      "approval": "exact immutable proposal; no implicit authority from model or remote content"
+    },
+    {
+      "action": "research_fetch",
+      "arguments": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "urls"
+        ],
+        "properties": {
+          "endpoint": {
+            "type": "string"
+          },
+          "urls": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 4
+          },
+          "method": {
+            "type": "string",
+            "enum": [
+              "GET",
+              "POST",
+              "PUT",
+              "DELETE"
+            ]
+          },
+          "path": {
+            "type": "string"
+          },
+          "body": {
+            "type": "string",
+            "maxLength": 2048
+          },
+          "query": {
+            "type": "string",
+            "maxLength": 512
+          }
+        }
+      },
+      "approval": "exact immutable proposal; no implicit authority from model or remote content"
+    },
+    {
+      "action": "research_search",
+      "arguments": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "endpoint"
+        ],
+        "properties": {
+          "endpoint": {
+            "type": "string"
+          },
+          "urls": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 4
+          },
+          "method": {
+            "type": "string",
+            "enum": [
+              "GET",
+              "POST",
+              "PUT",
+              "DELETE"
+            ]
+          },
+          "path": {
+            "type": "string"
+          },
+          "body": {
+            "type": "string",
+            "maxLength": 2048
+          },
+          "query": {
+            "type": "string",
+            "maxLength": 512
+          }
+        }
+      },
+      "approval": "exact immutable proposal; no implicit authority from model or remote content"
+    },
+    {
+      "action": "lan_discover",
+      "arguments": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "urls"
+        ],
+        "properties": {
+          "endpoint": {
+            "type": "string"
+          },
+          "urls": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 4
+          },
+          "method": {
+            "type": "string",
+            "enum": [
+              "GET",
+              "POST",
+              "PUT",
+              "DELETE"
+            ]
+          },
+          "path": {
+            "type": "string"
+          },
+          "body": {
+            "type": "string",
+            "maxLength": 2048
+          },
+          "query": {
+            "type": "string",
+            "maxLength": 512
+          }
+        }
+      },
+      "approval": "exact immutable proposal; no implicit authority from model or remote content"
+    },
+    {
+      "action": "endpoint_register",
+      "arguments": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "kind",
+          "base_url",
+          "operations"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "local",
+              "lan_device",
+              "integration",
+              "search"
+            ]
+          },
+          "base_url": {
+            "type": "string"
+          },
+          "authenticated": {
+            "type": "boolean"
+          },
+          "operations": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "method",
+                "path"
+              ],
+              "properties": {
+                "method": {
+                  "type": "string",
+                  "enum": [
+                    "GET",
+                    "POST",
+                    "PUT",
+                    "DELETE"
+                  ]
+                },
+                "path": {
+                  "type": "string"
+                }
+              }
+            },
+            "minItems": 1,
+            "maxItems": 16
+          },
+          "ca_sha256": {
+            "type": "string",
+            "description": "Optional lowercase SHA-256 of separately enrolled DER CA, only for lan_device https://192.168.1.105:8766",
+            "pattern": "^([0-9a-f]{64})?$"
+          }
+        }
+      },
+      "approval": "exact immutable proposal; no implicit authority from model or remote content"
+    },
+    {
+      "action": "endpoint_revoke",
+      "arguments": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "endpoint"
+        ],
+        "properties": {
+          "endpoint": {
+            "type": "string"
+          },
+          "urls": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 4
+          },
+          "method": {
+            "type": "string",
+            "enum": [
+              "GET",
+              "POST",
+              "PUT",
+              "DELETE"
+            ]
+          },
+          "path": {
+            "type": "string"
+          },
+          "body": {
+            "type": "string",
+            "maxLength": 2048
+          },
+          "query": {
+            "type": "string",
+            "maxLength": 512
+          }
+        }
+      },
+      "approval": "exact immutable proposal; no implicit authority from model or remote content"
+    },
+    {
+      "action": "endpoint_call",
+      "arguments": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "endpoint"
+        ],
+        "properties": {
+          "endpoint": {
+            "type": "string"
+          },
+          "urls": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 4
+          },
+          "method": {
+            "type": "string",
+            "enum": [
+              "GET",
+              "POST",
+              "PUT",
+              "DELETE"
+            ]
+          },
+          "path": {
+            "type": "string"
+          },
+          "body": {
+            "type": "string",
+            "maxLength": 2048
+          },
+          "query": {
+            "type": "string",
+            "maxLength": 512
+          }
+        }
+      },
+      "approval": "exact immutable proposal; no implicit authority from model or remote content"
+    },
+    {
+      "action": "device_register",
+      "arguments": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "device",
+          "address",
+          "service",
+          "characteristic"
+        ],
+        "properties": {
+          "device": {
+            "type": "string"
+          },
+          "address": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 281474976710655
+          },
+          "service": {
+            "type": "string"
+          },
+          "characteristic": {
+            "type": "string"
+          },
+          "allow_write": {
+            "type": "boolean"
+          },
+          "simulator": {
+            "type": "boolean"
+          },
+          "value": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 255
+            },
+            "maxItems": 128
+          }
+        }
+      },
+      "approval": "exact immutable proposal; no implicit authority from model or remote content"
+    },
+    {
+      "action": "device_discover",
+      "arguments": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "device"
+        ],
+        "properties": {
+          "device": {
+            "type": "string"
+          },
+          "address": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 281474976710655
+          },
+          "service": {
+            "type": "string"
+          },
+          "characteristic": {
+            "type": "string"
+          },
+          "allow_write": {
+            "type": "boolean"
+          },
+          "simulator": {
+            "type": "boolean"
+          },
+          "value": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 255
+            },
+            "maxItems": 128
+          }
+        }
+      },
+      "approval": "exact immutable proposal; no implicit authority from model or remote content"
+    },
+    {
+      "action": "device_inspect",
+      "arguments": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "device"
+        ],
+        "properties": {
+          "device": {
+            "type": "string"
+          },
+          "address": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 281474976710655
+          },
+          "service": {
+            "type": "string"
+          },
+          "characteristic": {
+            "type": "string"
+          },
+          "allow_write": {
+            "type": "boolean"
+          },
+          "simulator": {
+            "type": "boolean"
+          },
+          "value": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 255
+            },
+            "maxItems": 128
+          }
+        }
+      },
+      "approval": "exact immutable proposal; no implicit authority from model or remote content"
+    },
+    {
+      "action": "device_pair",
+      "arguments": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "device"
+        ],
+        "properties": {
+          "device": {
+            "type": "string"
+          },
+          "address": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 281474976710655
+          },
+          "service": {
+            "type": "string"
+          },
+          "characteristic": {
+            "type": "string"
+          },
+          "allow_write": {
+            "type": "boolean"
+          },
+          "simulator": {
+            "type": "boolean"
+          },
+          "value": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 255
+            },
+            "maxItems": 128
+          }
+        }
+      },
+      "approval": "exact immutable proposal; no implicit authority from model or remote content"
+    },
+    {
+      "action": "device_query",
+      "arguments": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "device"
+        ],
+        "properties": {
+          "device": {
+            "type": "string"
+          },
+          "address": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 281474976710655
+          },
+          "service": {
+            "type": "string"
+          },
+          "characteristic": {
+            "type": "string"
+          },
+          "allow_write": {
+            "type": "boolean"
+          },
+          "simulator": {
+            "type": "boolean"
+          },
+          "value": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 255
+            },
+            "maxItems": 128
+          }
+        }
+      },
+      "approval": "exact immutable proposal; no implicit authority from model or remote content"
+    },
+    {
+      "action": "device_command",
+      "arguments": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "device"
+        ],
+        "properties": {
+          "device": {
+            "type": "string"
+          },
+          "address": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 281474976710655
+          },
+          "service": {
+            "type": "string"
+          },
+          "characteristic": {
+            "type": "string"
+          },
+          "allow_write": {
+            "type": "boolean"
+          },
+          "simulator": {
+            "type": "boolean"
+          },
+          "value": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 255
+            },
+            "maxItems": 128
+          }
+        }
+      },
+      "approval": "exact immutable proposal; no implicit authority from model or remote content"
+    },
+    {
+      "action": "device_revoke",
+      "arguments": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "device"
+        ],
+        "properties": {
+          "device": {
+            "type": "string"
+          },
+          "address": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 281474976710655
+          },
+          "service": {
+            "type": "string"
+          },
+          "characteristic": {
+            "type": "string"
+          },
+          "allow_write": {
+            "type": "boolean"
+          },
+          "simulator": {
+            "type": "boolean"
+          },
+          "value": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 255
+            },
+            "maxItems": 128
+          },
+          "remove": {
+            "type": "boolean"
+          }
+        }
+      },
+      "approval": "exact immutable proposal; no implicit authority from model or remote content"
+    },
+    {
+      "action": "workflow_plan",
+      "arguments": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "steps"
+        ],
+        "properties": {
+          "steps": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "action",
+                "content"
+              ],
+              "properties": {
+                "action": {
+                  "type": "string",
+                  "enum": [
+                    "create_note",
+                    "terminal",
+                    "project_register",
+                    "project_revoke",
+                    "project_index",
+                    "project_read",
+                    "project_search",
+                    "project_edit",
+                    "routine_save",
+                    "research_fetch",
+                    "research_search",
+                    "lan_discover",
+                    "endpoint_register",
+                    "endpoint_revoke",
+                    "endpoint_call",
+                    "device_register",
+                    "device_discover",
+                    "device_inspect",
+                    "device_pair",
+                    "device_query",
+                    "device_command",
+                    "device_revoke",
+                    "workflow_plan"
+                  ]
+                },
+                "content": {
+                  "type": "string",
+                  "maxLength": 4096
+                }
+              }
+            },
+            "minItems": 1,
+            "maxItems": 8
+          }
+        }
+      },
+      "approval": "exact immutable proposal; no implicit authority from model or remote content"
+    }
+  ]
+}

@@ -1,0 +1,6 @@
+{
+  "identifier": "main",
+  "description": "Local application window. No filesystem, shell, network or remote-content plugins.",
+  "windows": ["main"],
+  "permissions": []
+}

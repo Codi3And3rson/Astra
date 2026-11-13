@@ -1,0 +1,60 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Astra exact capability proposal",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "version",
+    "id",
+    "action",
+    "content",
+    "source"
+  ],
+  "properties": {
+    "version": {
+      "const": 1
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{1,64}$"
+    },
+    "action": {
+      "enum": [
+        "create_note",
+        "terminal",
+        "project_register",
+        "project_revoke",
+        "project_index",
+        "project_read",
+        "project_search",
+        "project_edit",
+        "routine_save",
+        "research_fetch",
+        "research_search",
+        "lan_discover",
+        "endpoint_register",
+        "endpoint_revoke",
+        "endpoint_call",
+        "device_register",
+        "device_discover",
+        "device_inspect",
+        "device_pair",
+        "device_query",
+        "device_command",
+        "device_revoke",
+        "workflow_plan"
+      ]
+    },
+    "content": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 4096
+    },
+    "source": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256
+    }
+  },
+  "$comment": "Rust additionally bounds UTF-8 byte lengths and rejects NUL in content. Source is provenance text, never authority. Approval and arbitrary target fields are rejected."
+}
