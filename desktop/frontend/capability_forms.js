@@ -25,7 +25,7 @@ export const forms={
  lan_discover:['Query explicitly approved local device URLs',[json('urls','Exact discovery URLs; no subnet scans',['http://127.0.0.1:8000/capabilities'])]],
  device_inspect:['Inspect physical GATT services (read-only)',[device()]],
  device_discover:['Discover Windows BLE devices',[text('device','Discovery record label','discovery')]],
- device_register:['Register a BLE characteristic',[device(),number('address','Bluetooth address as decimal',123456),text('service','GATT service UUID','0000180f-0000-1000-8000-00805f9b34fb'),text('characteristic','GATT characteristic UUID','00002a19-0000-1000-8000-00805f9b34fb'),check('allow_write','Permit separately approved writes'),check('simulator','Use protocol simulator; no hardware',true)]],
+ device_register:['Register a BLE characteristic',[device(),number('address','Bluetooth address as decimal',123456),text('service','GATT service UUID','0000180f-0000-1000-8000-00805f9b34fb'),text('characteristic','GATT characteristic UUID','00002a19-0000-1000-8000-00805f9b34fb'),check('allow_write','Permit separately approved writes'),check('simulator','Developer test only: simulate a device instead of using hardware',false)]],
  device_pair:['Request Windows pairing',[device()]],
  device_query:['Read registered GATT characteristic',[device()]],
  device_command:['Write registered GATT characteristic',[device(),json('value','Approved bytes (0-255)',[1])]],

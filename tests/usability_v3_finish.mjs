@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {compareLines,editComparison,buildSteps,draftPayload,readableConnections} from '../.checkpoints/usability-v3/desktop/frontend/usability_finish.js';
+import {compareLines,editComparison,buildSteps,draftPayload,readableConnections} from '../desktop/frontend/usability_finish.js';
 const lines=compareLines('old\nsame','new\nsame\nadded');assert.deepEqual(lines.map(l=>l.kind),['changed','unchanged','added']);
 const read={proposal:{id:'read',action:'project_read',content:JSON.stringify({project:'p',path:'a.txt'})},state:'completed',receipt:JSON.stringify({result:{sha256:'a'.repeat(64),text:'old<script>'}})};
 const edit={proposal:{action:'project_edit',content:JSON.stringify({project:'p',path:'a.txt',expected_sha256:'a'.repeat(64),replacement:'new<script>'})}};

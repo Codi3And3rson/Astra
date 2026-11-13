@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
-import {guidedValue,guidedField,picker,optionsFor,structured,capabilitySummary,capabilityResult} from '../.checkpoints/usability-v3/desktop/frontend/guided_capabilities.js';
-import {forms} from '../.checkpoints/usability-v3/desktop/frontend/capability_forms.js';
-import {taskPage} from '../.checkpoints/usability-v3/desktop/frontend/task_flow.js';
+import {guidedValue,guidedField,picker,optionsFor,structured,capabilitySummary,capabilityResult} from '../desktop/frontend/guided_capabilities.js';
+import {forms} from '../desktop/frontend/capability_forms.js';
+import {taskPage} from '../desktop/frontend/task_flow.js';
 const value=(key,text,extra={})=>guidedValue({key,type:'json'},id=>extra[id]||{value:text});
 assert.deepEqual(value('urls','https://example.com\nhttps://example.org'),['https://example.com','https://example.org']);
 assert.deepEqual(value('operations','GET /state\nPUT /state'),[{method:'GET',path:'/state'},{method:'PUT',path:'/state'}]);

@@ -1,9 +1,9 @@
 import {createRequire} from 'node:module';
 import fs from 'node:fs';import http from 'node:http';import path from 'node:path';
-import {forms,capabilityIds} from '../.checkpoints/usability-v3/desktop/frontend/capability_forms.js';
+import {forms,capabilityIds} from '../desktop/frontend/capability_forms.js';
 const require=createRequire(new URL('../.checkpoints/usability-v3/test-tools/package.json',import.meta.url));
 const {chromium}=require('playwright');const axe=fs.readFileSync(require.resolve('axe-core/axe.min.js'),'utf8');
-const root=path.resolve('.checkpoints/usability-v3/desktop/frontend');
+const root=path.resolve('desktop/frontend');
 const server=http.createServer((req,res)=>{const p=path.resolve(root,'.'+decodeURIComponent(req.url==='/'?'/index.html':req.url));if(!p.startsWith(root+path.sep)){res.writeHead(403).end();return;}try{res.setHeader('Content-Type',p.endsWith('.js')?'application/javascript':p.endsWith('.css')?'text/css':'text/html');res.end(fs.readFileSync(p));}catch{res.writeHead(404).end();}});await new Promise(r=>server.listen(0,'127.0.0.1',r));
 const browser=await chromium.launch({channel:'msedge',headless:true});const page=await browser.newPage({viewport:{width:1440,height:940}});
 const mutations=[];const checks=[];const errors=[];page.on('pageerror',e=>errors.push(e.message));

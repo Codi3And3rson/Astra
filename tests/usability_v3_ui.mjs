@@ -1,12 +1,12 @@
-import {buildSteps,stepRow,collectSteps,draftPayload} from '../.checkpoints/usability-v3/desktop/frontend/usability_finish.js';
-import {guidedField,guidedValue,picker,friendlyNames,descriptions} from '../.checkpoints/usability-v3/desktop/frontend/guided_capabilities.js';
-import {taskPage,terminalHome,titleOf,taskList} from '../.checkpoints/usability-v3/desktop/frontend/task_flow.js';
+import {buildSteps,stepRow,collectSteps,draftPayload} from '../desktop/frontend/usability_finish.js';
+import {guidedField,guidedValue,picker,friendlyNames,descriptions} from '../desktop/frontend/guided_capabilities.js';
+import {taskPage,terminalHome,titleOf,taskList} from '../desktop/frontend/task_flow.js';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
-import * as components from '../.checkpoints/usability-v3/desktop/frontend/components.js';
-import {forms,capabilityIds} from '../.checkpoints/usability-v3/desktop/frontend/capability_forms.js';
-import {icon} from '../.checkpoints/usability-v3/desktop/frontend/icons.js';
+import * as components from '../desktop/frontend/components.js';
+import {forms,capabilityIds} from '../desktop/frontend/capability_forms.js';
+import {icon} from '../desktop/frontend/icons.js';
 
 // Lightweight controller regression tests. Native screenshots are checked separately.
 const handlers = {}, elements = new Map();
@@ -31,7 +31,7 @@ const context = vm.createContext({...components,buildSteps,stepRow,collectSteps,
   if(name==='cancel_inference')return {requested:true};
   throw Error('Unexpected mutation');}
 });
-vm.runInContext(fs.readFileSync(new URL('../.checkpoints/usability-v3/desktop/frontend/app.js',import.meta.url),'utf8').replace(/^import .*;\r?\n/gm,''),context);
+vm.runInContext(fs.readFileSync(new URL('../desktop/frontend/app.js',import.meta.url),'utf8').replace(/^import .*;\r?\n/gm,''),context);
 await new Promise(setImmediate);
 assert.match(element('#app').innerHTML,/Runtime connected/);
 failSnapshot=true;
@@ -193,7 +193,7 @@ await click('flow-open','second');calls=[];await click('flow-withdraw','second')
 await click('flow-withdraw-confirm','second');assert.equal(calls.find(c=>c.name==='revoke').args.id,'second');assert.equal(second.state,'revoked');assert.match(element('#app').innerHTML,/Permission withdrawn/);
 assert.doesNotMatch(element('#app').innerHTML,/data-action="flow-run"/);
 const uncertain=makeTask('uncertain','test');uncertain.state='outcome_unknown';uncertain.receipt=JSON.stringify({cancelled:true,automatic_retry:false});assert.match(taskPage(uncertain),/outcome not confirmed/);assert.doesNotMatch(taskPage(uncertain),/data-action="flow-run"/);
-const failed=makeTask('failed','test');failed.state='failed';failed.receipt=JSON.stringify({timed_out:true});assert.equal((await import('../.checkpoints/usability-v3/desktop/frontend/task_flow.js')).statusOf(failed),'Time limit reached');
+const failed=makeTask('failed','test');failed.state='failed';failed.receipt=JSON.stringify({timed_out:true});assert.equal((await import('../desktop/frontend/task_flow.js')).statusOf(failed),'Time limit reached');
 element('#flow-form').reportValidity=()=>true;element('#flow-shell').value='powershell';element('#flow-command').value="Write-Output 'new'";element('#flow-directory').value='C:\\Windows';element('#flow-timeout').value='10';calls=[];
 await click('flow-create');assert.equal(vm.runInContext('flowId',context),'created');assert.equal(s.view,'taskflow');assert(!calls.some(c=>c.name==='approve_and_run'));
 console.log('PASS: exact task/digest after reorder, duplicate approval guard, No path, visible stop, result escaping, targeted withdrawal, no retry for unknown outcome, create opens exact new task without execution.');

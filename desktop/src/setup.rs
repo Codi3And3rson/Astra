@@ -70,3 +70,14 @@ pub fn select_model(root:&Path,path:&Path)->Result<Value,String>{
     trial?;cleanup?;
     cli(root,&["configure-model",manifest_path.to_str().ok_or("Invalid model path")?])
 }
+
+// This preview must never open the production Astra data directory.
+pub fn installed_root(local_app_data:PathBuf)->PathBuf { local_app_data.join("Astra Usability Preview 3") }
+#[cfg(test)] mod preview_tests {
+ use super::*;
+ #[test] fn installed_data_is_separate_from_production() {
+  let base=PathBuf::from(r"C:\Users\test\AppData\Local");
+  assert_eq!(installed_root(base.clone()),base.join("Astra Usability Preview 3"));
+  assert_ne!(installed_root(base.clone()),base.join("Astra"));
+ }
+}

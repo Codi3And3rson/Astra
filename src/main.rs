@@ -221,7 +221,7 @@ impl Runtime {
         let tx = self
             .db
             .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-        ensure!(tx.execute("UPDATE tasks SET state='approved',expires=?2,revoked=0 WHERE id=?1 AND state IN ('proposed','approved','revoked')", params![id, now()+ttl])? == 1, "task cannot be approved in its current state");
+        ensure!(tx.execute("UPDATE tasks SET state='approved',expires=?2 WHERE id=?1 AND revoked=0 AND state IN ('proposed','approved')", params![id, now()+ttl])? == 1, "task cannot be approved in its current state; revoked tasks require a new proposal");
         tx.execute(
             "INSERT INTO events(task,kind,time) VALUES(?1,'owner_approved',?2)",
             params![id, now()],

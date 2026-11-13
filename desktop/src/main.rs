@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod setup;
+mod ui_state;
 use serde_json::{Value, json};
 use sha2::{Digest,Sha256};
 use std::{path::{Path,PathBuf}, process::Command, os::windows::process::CommandExt, sync::{Mutex,atomic::{AtomicBool,Ordering}}, fs};
@@ -9,7 +10,7 @@ use tauri::Manager;
 struct Bridge { root: PathBuf, busy: AtomicBool, serial: Mutex<()>, active: Mutex<Option<String>> }
 fn digest(bytes: &[u8])->String { format!("{:x}",Sha256::digest(bytes)) }
 fn root()->PathBuf {
-    if setup::installed(){return PathBuf::from(std::env::var_os("LOCALAPPDATA").expect("LocalAppData unavailable")).join("Astra");}
+    if setup::installed(){return setup::installed_root(PathBuf::from(std::env::var_os("LOCALAPPDATA").expect("LocalAppData unavailable")));}
     if let Ok(exe)=std::env::current_exe(){ for dir in exe.ancestors().skip(1){ if dir.join(".runtime/state.sqlite").is_file() && dir.join("target/release/adaptive-runtime.exe").is_file(){return dir.into();} } }
     Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap().into()
 }
@@ -34,6 +35,10 @@ fn integrity(root:&Path)->Value {
 }
 fn memory()->Value { unsafe {let mut m:MEMORYSTATUSEX=std::mem::zeroed();m.dwLength=std::mem::size_of::<MEMORYSTATUSEX>() as u32;if GlobalMemoryStatusEx(&mut m)!=0{json!({"total":m.ullTotalPhys,"available":m.ullAvailPhys,"load":m.dwMemoryLoad})}else{Value::Null}} }
 
+#[tauri::command]
+fn save_ui_drafts(value:Value,state:tauri::State<'_,Bridge>)->Result<(),String>{ui_state::save(&state.root,&value)}
+#[tauri::command]
+fn load_ui_drafts(state:tauri::State<'_,Bridge>)->Result<Value,String>{ui_state::load(&state.root)}
 #[tauri::command]
 async fn snapshot(state:tauri::State<'_,Bridge>)->Result<Value,String>{
     let root=state.root.clone(); let busy=state.busy.load(Ordering::SeqCst);
@@ -88,8 +93,15 @@ async fn approve_and_run(id:String,expected_digest:String,window:tauri::WebviewW
     let task=cli(&state.root,&["status",&id])?;
     if task["digest"].as_str()!=Some(expected_digest.as_str()){return Err("The proposal changed. Refresh and review it again.".into());}
     if !["proposed","approved","revoked"].contains(&task["state"].as_str().unwrap_or("")){return Err("This task cannot be approved in its current state.".into());}
-    let text=if task["proposal"]["action"] != "create_note" {
-        format!("Authorize this exact capability request?\n\nTask: {id}\nAction: {}\n\nUNTRUSTED REQUEST:\n{}\n\nThis approves only the displayed operation and arguments for 300 seconds. Terminal commands remain in AppContainer; network and device operations use their scoped owner-side brokers. Output is untrusted. No automatic effect retry.", task["proposal"]["action"].as_str().unwrap_or("unknown"), task["proposal"]["content"].as_str().unwrap_or(""))
+    let text=if task["proposal"]["action"] == "terminal" {
+        let request:Value=serde_json::from_str(task["proposal"]["content"].as_str().ok_or("Missing command")?).map_err(|_|"Invalid terminal request")?;
+        let command=request["command"].as_str().ok_or("Missing exact command")?;
+        let shell=request["shell"].as_str().ok_or("Missing shell")?;
+        let directory=request["directory"].as_str().ok_or("Missing working folder")?;
+        let timeout=request["timeout_seconds"].as_u64().ok_or("Missing time limit")?;
+        format!("Run this exact command?\n\nCOMMAND (untrusted content):\n{command}\n\nEND OF COMMAND\n\nRun with: {shell}\nWorking folder: {directory}\nTime limit: {timeout} seconds\n\nYes runs this command in the restricted Windows sandbox. No leaves it unexecuted. Permission expires after 300 seconds. No automatic retry.\n\nTask: {id}")
+    } else if task["proposal"]["action"] != "create_note" {
+        format!("Authorize this exact capability request?\n\nTask: {id}\nAction: {}\n\nUNTRUSTED REQUEST:\n{}\n\nThis approves only the displayed operation and arguments for 300 seconds. Terminal commands remain in AppContainer; network and device operations use their scoped owner-side brokers. Output is untrusted. No automatic effect retry.", task["proposal"]["action"].as_str().unwrap_or("unknown"), ui_state::summary(&serde_json::from_str::<Value>(task["proposal"]["content"].as_str().unwrap_or("")).map_err(|_|"Cannot review malformed request")?,0))
     } else { format!("Create one local note?\n\nTask: {id}\nOutput: .runtime\\outputs\\{expected_digest}.txt\n\nPROPOSED CONTENT (untrusted model text):\n{}\n\nEND OF PROPOSED CONTENT\n\nThis authorizes this exact note for 300 seconds and executes it through the existing broker. No other file or tool is authorized.",task["proposal"]["content"].as_str().unwrap_or("")) };
     let wide:Vec<u16>=text.encode_utf16().chain(Some(0)).collect();
     let title:Vec<u16>="Adaptive • Owner authorization".encode_utf16().chain(Some(0)).collect();
@@ -223,7 +235,7 @@ fn main(){
                 std::thread::spawn(move||{while app.state::<Bridge>().busy.load(Ordering::SeqCst){std::thread::sleep(std::time::Duration::from_millis(50));}app.exit(0);});
             }
         }})
-        .invoke_handler(tauri::generate_handler![snapshot,infer,propose,tool_propose,plan_tool,source_report,routine_control,credential_set,propose_terminal,cancel_terminal,search_memory,approve_and_run,revoke,cancel_inference,inference_status,select_model,pick_model])
+        .invoke_handler(tauri::generate_handler![save_ui_drafts,load_ui_drafts,snapshot,infer,propose,tool_propose,plan_tool,source_report,routine_control,credential_set,propose_terminal,cancel_terminal,search_memory,approve_and_run,revoke,cancel_inference,inference_status,select_model,pick_model])
         .run(tauri::generate_context!()).expect("Unable to open Adaptive desktop");
 }
 
