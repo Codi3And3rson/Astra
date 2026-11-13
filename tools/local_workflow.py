@@ -136,6 +136,9 @@ def release_path(identifier):
     return HOME / 'releases' / identifier
 
 def smoke(release, root, log):
+    root.mkdir(parents=True, exist_ok=True)
+    atomic(root / 'managed-runtime.json', {'format': 1, 'synthetic': True})
+    atomic(root.parent / 'managed-runtime.json', {'format': 1, 'synthetic': True})
     broker(release, root, 'init', log=log)
     broker(release, root, 'check-isolation', log=log)
     assert len(broker(release, root, 'capabilities')) == 8
@@ -146,6 +149,11 @@ def smoke(release, root, log):
     before = broker(release, root, 'status', 'release-note')
     broker(release, root, 'propose', 'held-approval', 'Never replay this')
     broker(release, root, 'approve', 'held-approval')
+    routine = {'id': 'release-routine', 'first_run': int(time.time()), 'interval_seconds': 60,
+               'steps': [{'action': 'create_note', 'content': 'Must not dispatch after an update'}]}
+    broker(release, root, 'tool-propose', 'scheduled-definition', 'routine_save', json.dumps(routine))
+    broker(release, root, 'approve', 'scheduled-definition')
+    broker(release, root, 'run', 'scheduled-definition')
     # Simulate an uncertain effect without dispatching any effect.
     broker(release, root, 'propose', 'uncertain-effect', 'Uncertain synthetic operation')
     with database(root / 'state.sqlite') as db:
@@ -156,8 +164,25 @@ def smoke(release, root, log):
     broker(release, root, 'check-isolation', log=log)
     broker(release, root, 'run', 'held-approval', expected=1)
     broker(release, root, 'run', 'uncertain-effect', expected=1)
+    count = len(broker(release, root, 'status'))
+    broker(release, root, 'routine-tick')
+    assert len(broker(release, root, 'status')) == count
+    assert all(not r['active'] for r in broker(release, root, 'routines')['routines'])
     assert broker(release, root, 'status', 'release-note') == before
     assert broker(release, root, 'recall', 'retained')
+    env = os.environ.copy()
+    env['ASTRA_DATA_HOME'] = str(root.parent)
+    env.pop('ASTRA_MAINTENANCE', None)
+    pair = json.loads(run([release / EXES[2], '--verify-pair'], env=env, log=log, timeout=60))
+    assert pair['paired'] and Path(pair['broker']).resolve() == (release / EXES[0]).resolve()
+    with exclusive(root / 'lifecycle.lock'):
+        broker(release, root, 'status', expected=1)
+        try:
+            run([release / EXES[2], '--verify-pair'], env=env, timeout=30)
+        except RuntimeError:
+            pass
+        else:
+            raise RuntimeError('Desktop ignored exclusive maintenance lease')
     return schema(root)
 
 def build():
@@ -208,7 +233,7 @@ def build():
         shutil.copy2(base / name, release / name)
     # Marker required by managed frontend. Unverified candidates cannot be launched.
     atomic(release / 'release.json', {'format': 1, 'status': 'testing'})
-    root = job / 'release-test'
+    root = job / 'release-data/.runtime'
     try:
         fingerprint = smoke(release, root, log)
     finally:
@@ -267,6 +292,9 @@ def transition(identifier):
         if run(['git', 'status', '--porcelain'], verified).strip():
             raise RuntimeError('Verified worktree was edited; preserve/commit changes before switching')
         run(['git', 'checkout', '--detach', candidate['commit']], verified)
+        tag = 'verified/' + identifier
+        if not run(['git', 'tag', '--list', tag], verified).strip():
+            run(['git', 'tag', tag, candidate['commit']], verified)
         atomic(state_path, {'current': identifier, 'previous': previous, 'snapshot': stamp})
         (HOME / 'transition.json').unlink()
         print('Selected at closed-app boundary: ' + identifier)

@@ -223,6 +223,22 @@ async fn revoke(id:String,state:tauri::State<'_,Bridge>)->Result<Value,String>{
 fn main(){
     let runtime_root=root();
     let _lease=setup::managed_lease(&runtime_root).expect("Runtime is being updated; retry after maintenance finishes");
+    // Exercise the exact packaged desktop bridge without starting the scheduler/UI.
+    // This read-only probe is used by release verification against a synthetic ledger.
+    if std::env::args().any(|a|a=="--verify-pair") {
+        assert!(setup::managed_root().is_some(),"Pair verification requires a managed release");
+        let tasks=cli(&runtime_root,&["status"]).expect("Paired broker status");
+        let caps=cli(&runtime_root,&["capabilities"]).expect("Paired broker capabilities");
+        let events=cli(&runtime_root,&["events"]).expect("Paired broker events");
+        let notes=cli(&runtime_root,&["recall",""]).expect("Paired broker recall");
+        let evidence=integrity(&runtime_root);
+        assert!(tasks.is_array() && events.is_array() && notes.is_array());
+        assert_eq!(caps.as_array().expect("Capability list").len(),8);
+        assert_eq!(evidence["runtime"],true,"Paired isolation evidence");
+        ui_state::load(&runtime_root).expect("Protected UI state compatibility");
+        println!("{}",json!({"paired":true,"root":runtime_root,"broker":setup::broker(&runtime_root),"integrity":evidence}));
+        return;
+    }
     tauri::Builder::default().manage(Bridge{root:root(),busy:AtomicBool::new(false),serial:Mutex::new(()),active:Mutex::new(None)})
         .setup(|app|{
             let root=app.state::<Bridge>().root.clone();
