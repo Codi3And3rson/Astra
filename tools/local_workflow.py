@@ -225,7 +225,13 @@ def build():
     for test in REGRESSIONS:
         print('Regression: ' + test, flush=True)
         run([sys.executable, 'tests/' + test + '.py'], source, env, log, timeout=600)
-    atomic(source / 'evidence/usability-v3-capabilities.json', broker(source / 'target/release', source / '.checkpoints/accessibility/.runtime', 'capabilities'))
+    accessibility_root = source / '.checkpoints/accessibility/.runtime'
+    broker(source / 'target/release', accessibility_root, 'init', log=log)
+    try:
+        broker(source / 'target/release', accessibility_root, 'check-isolation', log=log)
+        atomic(source / 'evidence/usability-v3-capabilities.json', broker(source / 'target/release', accessibility_root, 'capabilities'))
+    finally:
+        broker(source / 'target/release', accessibility_root, 'cleanup-profiles', log=log)
     for test in FRONTEND_TESTS:
         print('Frontend: ' + test, flush=True)
         run(['node', 'tests/' + test + '.mjs'], source, env, log, timeout=120)

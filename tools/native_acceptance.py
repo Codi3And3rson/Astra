@@ -39,7 +39,9 @@ def prepare(identifier):
     env = os.environ.copy()
     env['ASTRA_DATA_HOME'] = str(data)
     env.pop('ASTRA_MAINTENANCE', None)
-    w.run([release / w.EXES[2], '--verify-pair'], env=env, log=base / 'pair.log')
+    pair = json.loads(w.run([release / w.EXES[2], '--verify-pair'], env=env, log=base / 'pair.log'))
+    if Path(pair['webview']).resolve() != (data / 'webview').resolve() or pair['title'] != 'Astra Acceptance - TEST DATA':
+        raise RuntimeError('Packaged desktop did not select isolated WebView/title')
     w.atomic(base / 'acceptance.json', {'candidate': identifier, 'commit': manifest['commit'], 'files': manifest['files'],
         'data': str(data), 'automated': 'verified candidate and synthetic pair probe passed',
         'native_walkthrough': 'NOT TESTED', 'screen_reader': 'NOT TESTED',

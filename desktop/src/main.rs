@@ -232,6 +232,8 @@ fn configure_windows(config:&mut tauri::Config, runtime_root:&Path) {
 fn main(){
     let runtime_root=root();
     let _lease=setup::managed_lease(&runtime_root).expect("Runtime is being updated; retry after maintenance finishes");
+    let mut context=tauri::generate_context!();
+    configure_windows(context.config_mut(), &runtime_root);
     // Exercise the exact packaged desktop bridge without starting the scheduler/UI.
     // This read-only probe is used by release verification against a synthetic ledger.
     if std::env::args().any(|a|a=="--verify-pair") {
@@ -245,11 +247,9 @@ fn main(){
         assert_eq!(caps.as_array().expect("Capability list").len(),8);
         assert_eq!(evidence["runtime"],true,"Paired isolation evidence");
         ui_state::load(&runtime_root).expect("Protected UI state compatibility");
-        println!("{}",json!({"paired":true,"root":runtime_root,"broker":setup::broker(&runtime_root),"integrity":evidence}));
+        println!("{}",json!({"paired":true,"root":runtime_root,"webview":context.config().app.windows[0].data_directory,"title":context.config().app.windows[0].title,"broker":setup::broker(&runtime_root),"integrity":evidence}));
         return;
     }
-    let mut context=tauri::generate_context!();
-    configure_windows(context.config_mut(), &runtime_root);
     tauri::Builder::default().manage(Bridge{root:root(),busy:AtomicBool::new(false),serial:Mutex::new(()),active:Mutex::new(None)})
         .setup(|app|{
             let root=app.state::<Bridge>().root.clone();
