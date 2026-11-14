@@ -66,7 +66,7 @@ pub fn manage(rt:&mut Runtime,request:Value)->Result<Value>{
             }
             if ["preview-data","delete-data"].contains(&op){
                 match output_owner(&tx,&rt.root,id){
-                    Ok(owner)=>preview.push(json!({"id":id,"ordinary_record":row,"eligible_files":[{"path":rt.root.join("outputs").join(format!("{}.txt",owner.digest)),"content_sha256":owner.content_sha256}],"eligible_data":{"ordinary_task_id":id,"saved_note_task_id":id,"ordinary_history_ids":c.history.iter().filter(|(_,r)|r["task"]==id.as_str()).map(|(key,_)|key.clone()).collect::<Vec<_>>()},"retained":["protected proposal, execution receipt and AEGIS events","all unrelated files, model assets and project data"],"preview_digest":hash(serde_json::to_vec(&owner)?)})),
+                    Ok(owner)=>preview.push(json!({"id":id,"ordinary_record":row,"eligible_files":[{"path":rt.root.join("outputs").join(format!("{}.txt",owner.digest)),"content_sha256":owner.content_sha256}],"eligible_data":{"ordinary_task_id":id,"saved_note_task_id":id,"ordinary_history_ids":c.history.iter().filter(|(_,r)|r["task"]==id.as_str()).map(|(key,_)|key.clone()).collect::<Vec<_>>()},"retained":["protected proposal, execution receipt and AEGIS events","all unrelated files, model assets and project data"],"preview_digest":deletion_plan_digest(&owner,&c,id)?})),
                     Err(error)=>{let reason=error.to_string();preview.push(json!({"id":id,"ordinary_record":row,"eligible_files":[],"retained":retained(),"reason":reason}));refused.push(json!({"id":id,"reason":reason}));}
                 }
             }
@@ -141,26 +141,41 @@ fn delete_owned_note(rt:&mut Runtime,id:&str,expected:&str)->Result<Value>{
  // A durable intent is committed before the filesystem mutation. A failed final SQLite
  // commit leaves this intent, never a falsely reported successful combined deletion.
  let _operation=operation_lock(&rt.root)?;
- let owner=output_owner(&rt.db,&rt.root,id)?;ensure!(hash(serde_json::to_vec(&owner)?)==expected,"Deletion preview changed; preview and confirm again");
- let file=checked_output(&rt.root,id,&owner,true)?;
- let intent=json!({"task":id,"owner":owner,"confirmed_at":now(),"phase":"prepared"});
+ let owner=output_owner(&rt.db,&rt.root,id)?;
+ let mut catalog=read(&rt.db)?;sync(&rt.db,&mut catalog)?;
+ ensure!(deletion_plan_digest(&owner,&catalog,id)?==expected,"Deletion preview changed; preview and confirm again");
+ let history_ids=catalog.history.iter().filter(|(_,r)|r["task"]==id).map(|(key,_)|key.clone()).collect::<Vec<_>>();
+ let intent=json!({"task":id,"owner":owner,"history_ids":history_ids,"confirmed_at":now(),"phase":"prepared"});
  rt.db.execute("INSERT OR REPLACE INTO meta(key,value) VALUES(?1,?2)",params![format!("desktop_delete_intent:{id}"),intent.to_string()])?;
+ // Hold the database writer transaction across the filesystem effect. Revalidate
+ // the entire preview after the durable-intent commit so no extra ordinary data
+ // can enter the deletion set between preview validation and finalization.
+ let tx=rt.db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+ let owner=output_owner(&tx,&rt.root,id)?;let mut catalog=read(&tx)?;sync(&tx,&mut catalog)?;
+ ensure!(deletion_plan_digest(&owner,&catalog,id)?==expected,"Deletion preview changed; preview and confirm again");
+ let file=checked_output(&rt.root,id,&owner,true)?;
  use std::os::windows::io::AsRawHandle;use windows_sys::Win32::Storage::FileSystem::*;
  let disposition=FILE_DISPOSITION_INFO{DeleteFile:true};
  ensure!(unsafe{SetFileInformationByHandle(file.as_raw_handle(),FileDispositionInfo,(&disposition as *const FILE_DISPOSITION_INFO).cast(),std::mem::size_of::<FILE_DISPOSITION_INFO>() as u32)}!=0,"Output deletion refused by Windows; intent retained for review");
  drop(file);
  ensure!(!rt.root.join("outputs").join(format!("{}.txt",owner.digest)).try_exists()?,"Output is pending deletion; intent retained for review");
- finalize_note_deletion(&mut rt.db,id)?;
+ finalize_note_transaction(&tx,id,&history_ids)?;tx.commit()?;
  Ok(json!({"affected":[id],"physical_files_deleted":1,"associated_note_deleted":true,"protected_evidence_preserved":true,"refused":[]}))
 }
-fn finalize_note_deletion(db:&mut Connection,id:&str)->Result<()>{
- let tx=db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;let mut c=read(&tx)?;sync(&tx,&mut c)?;
+fn deletion_plan_digest(owner:&OutputOwner,c:&Catalog,id:&str)->Result<String>{
+ let history=c.history.iter().filter(|(_,row)|row["task"]==id).collect::<BTreeMap<_,_>>();
+ Ok(hash(serde_json::to_vec(&json!({"owner":owner,"task":c.tasks.get(id),"history":history}))?))
+}
+fn finalize_note_deletion(db:&mut Connection,id:&str,history_ids:&[String])->Result<()>{
+ let tx=db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;finalize_note_transaction(&tx,id,history_ids)?;tx.commit()?;Ok(())
+}
+fn finalize_note_transaction(tx:&Connection,id:&str,history_ids:&[String])->Result<()>{
+ let mut c=read(tx)?;sync(tx,&mut c)?;
  c.tasks.remove(id);c.deleted_tasks.insert(id.into());c.data_deleted.insert(id.into());
- let related=c.history.iter().filter(|(_,r)|r["task"]==id).map(|(k,_)|k.clone()).collect::<Vec<_>>();
- for key in related{c.history.remove(&key);c.deleted_history.insert(key);}
+ for key in history_ids{c.history.remove(key);c.deleted_history.insert(key.clone());}
  tx.execute("DELETE FROM knowledge WHERE task=?1",[id])?;
  tx.execute("DELETE FROM meta WHERE key IN (?1,?2)",params![format!("desktop_output:{id}"),format!("desktop_delete_intent:{id}")])?;
- tx.execute("INSERT OR REPLACE INTO meta(key,value) VALUES('desktop_catalog_v1',?1)",[serde_json::to_string(&c)?])?;tx.commit()?;Ok(())
+ tx.execute("INSERT OR REPLACE INTO meta(key,value) VALUES('desktop_catalog_v1',?1)",[serde_json::to_string(&c)?])?;Ok(())
 }
 
 fn recover_deleted_notes(rt:&mut Runtime)->Result<()>{
@@ -172,7 +187,7 @@ fn recover_deleted_notes(rt:&mut Runtime)->Result<()>{
   let path=rt.root.join("outputs").join(format!("{}.txt",owner.digest));
   // Recovery finalizes only an already absent, explicitly confirmed output. It never
   // repeats a filesystem effect, even if a previous deletion was interrupted.
-  if !path.try_exists()?{finalize_note_deletion(&mut rt.db,id)?;}
+  if !path.try_exists()?{let ids:Vec<String>=serde_json::from_value(value["history_ids"].clone()).context("Deletion intent is missing exact history targets")?;finalize_note_deletion(&mut rt.db,id,&ids)?;}
  }
  Ok(())
 }
@@ -181,9 +196,12 @@ use super::*;
 fn owned()->(Runtime,String){let mut rt=super::tests::runtime();rt.root=std::env::temp_dir().join(format!("astra-owned-note-{}",SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()));fs::create_dir_all(rt.root.join("outputs")).unwrap();let digest="a".repeat(64);fs::write(rt.root.join("outputs").join(format!("{digest}.txt")),"saved note").unwrap();rt.db.execute("UPDATE tasks SET digest=?1 WHERE id='done'",[&digest]).unwrap();rt.db.execute("INSERT INTO knowledge VALUES('done','saved note')",[]).unwrap();let owner=register_note(&rt.root,"done",&digest,"saved note").unwrap();rt.db.execute("INSERT INTO meta VALUES('desktop_output:done',?1)",[owner.to_string()]).unwrap();(rt,digest)}
 #[test]fn verified_note_deletion_and_partial_failure_recovery(){
  let(mut rt,digest)=owned();let preview=manage(&mut rt,json!({"operation":"preview-data","ids":["done"]})).unwrap();let token=preview["preview"][0]["preview_digest"].as_str().unwrap().to_owned();assert_eq!(preview["preview"][0]["eligible_files"].as_array().unwrap().len(),1);
+ rt.db.execute("INSERT INTO events(task,kind,time) VALUES('done','additional_history',101)",[]).unwrap();
+ assert!(manage(&mut rt,json!({"operation":"delete-data","ids":["done"],"confirmed":true,"preview_digest":token})).is_err());
+ let token=manage(&mut rt,json!({"operation":"preview-data","ids":["done"]})).unwrap()["preview"][0]["preview_digest"].as_str().unwrap().to_owned();
  assert!(manage(&mut rt,json!({"operation":"delete-data","ids":["done"],"confirmed":true,"preview_digest":"stale"})).is_err());assert!(rt.root.join("outputs").join(format!("{digest}.txt")).exists());
  rt.db.execute_batch("CREATE TRIGGER fail_finalize BEFORE DELETE ON knowledge BEGIN SELECT RAISE(ABORT,'synthetic commit failure'); END;").unwrap();assert!(manage(&mut rt,json!({"operation":"delete-data","ids":["done"],"confirmed":true,"preview_digest":token})).is_err());assert!(!rt.root.join("outputs").join(format!("{digest}.txt")).exists());
- assert_eq!(rt.db.query_row("SELECT count(*) FROM meta WHERE key='desktop_delete_intent:done'",[],|r|r.get::<_,i64>(0)).unwrap(),1);rt.db.execute_batch("DROP TRIGGER fail_finalize;").unwrap();let r=manage(&mut rt,json!({"operation":"list"})).unwrap();assert!(r["tasks"].get("done").is_none());assert_eq!(rt.db.query_row("SELECT count(*) FROM knowledge",[],|r|r.get::<_,i64>(0)).unwrap(),0);assert_eq!(rt.db.query_row("SELECT receipt FROM tasks WHERE id='done'",[],|r|r.get::<_,String>(0)).unwrap(),"protected receipt");assert_eq!(rt.db.query_row("SELECT count(*) FROM events",[],|r|r.get::<_,i64>(0)).unwrap(),5);
+ assert_eq!(rt.db.query_row("SELECT count(*) FROM meta WHERE key='desktop_delete_intent:done'",[],|r|r.get::<_,i64>(0)).unwrap(),1);rt.db.execute_batch("DROP TRIGGER fail_finalize;").unwrap();rt.db.execute("INSERT INTO events(task,kind,time) VALUES('done','after_failed_delete',102)",[]).unwrap();let r=manage(&mut rt,json!({"operation":"list"})).unwrap();assert!(r["tasks"].get("done").is_none());assert_eq!(rt.db.query_row("SELECT count(*) FROM knowledge",[],|r|r.get::<_,i64>(0)).unwrap(),0);assert_eq!(rt.db.query_row("SELECT receipt FROM tasks WHERE id='done'",[],|r|r.get::<_,String>(0)).unwrap(),"protected receipt");assert_eq!(rt.db.query_row("SELECT count(*) FROM events",[],|r|r.get::<_,i64>(0)).unwrap(),7);assert!(r["history"].as_object().unwrap().values().any(|row|row["kind"]=="after_failed_delete"));
 }
 #[test]fn changed_shared_and_dependent_outputs_are_refused(){let(rt,digest)=owned();let path=rt.root.join("outputs").join(format!("{digest}.txt"));rt.db.execute("INSERT INTO workflow_steps VALUES('done')",[]).unwrap();assert!(output_owner(&rt.db,&rt.root,"done").is_err());rt.db.execute("DELETE FROM workflow_steps",[]).unwrap();fs::write(&path,"changed").unwrap();assert!(output_owner(&rt.db,&rt.root,"done").is_err());fs::write(&path,"saved note").unwrap();let link=rt.root.join("shared.txt");fs::hard_link(&path,&link).unwrap();assert!(output_owner(&rt.db,&rt.root,"done").is_err());fs::remove_file(link).unwrap();rt.db.execute("INSERT INTO projects VALUES(?1)",[rt.root.to_str().unwrap()]).unwrap();assert!(output_owner(&rt.db,&rt.root,"done").is_err());assert!(path.exists());}
 }
