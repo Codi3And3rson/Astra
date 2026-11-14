@@ -73,7 +73,10 @@ pub fn flux_kind(h:&Value)->Result<&'static str,String>{
         ||s("double_blocks.18.img_attn.qkv.weight")!=json!([9216,3072])
         ||s("single_blocks.37.linear1.weight")!=json!([21504,3072])
         ||s("final_layer.linear.weight")!=json!([64,3072]){return Err("Expected a complete FLUX.1 diffusion GGUF".into());}
-    Ok(if h.get("guidance_in.in_layer.weight").is_some(){"flux-dev"}else{"flux-schnell"})
+    if h.as_object().is_none_or(|o|o.len()<776){return Err("FLUX checkpoint is incomplete".into());}
+    for i in 0..19{for stream in ["img","txt"]{if s(&format!("double_blocks.{i}.{stream}_attn.qkv.weight"))!=json!([9216,3072])||s(&format!("double_blocks.{i}.{stream}_mlp.0.weight"))!=json!([12288,3072]){return Err("FLUX double blocks are incomplete or incompatible".into());}}}
+    for i in 0..38{if s(&format!("single_blocks.{i}.linear1.weight"))!=json!([21504,3072])||s(&format!("single_blocks.{i}.linear2.weight"))!=json!([3072,15360]){return Err("FLUX single blocks are incomplete or incompatible".into());}}
+    if h.get("guidance_in.in_layer.weight").is_some(){if s("guidance_in.in_layer.weight")!=json!([3072,256])||s("guidance_in.out_layer.weight")!=json!([3072,3072]){return Err("FLUX guidance embedding is incomplete".into());}Ok("flux-dev")}else{Ok("flux-schnell")}
 }
 
 pub fn component(h:&Value,role:&str)->Result<(),String>{
@@ -84,18 +87,29 @@ pub fn component(h:&Value,role:&str)->Result<(),String>{
         "vae"=>has(&["decoder.conv_in.weight"],json!([512,16,3,3]))&&has(&["decoder.conv_out.weight"],json!([3,128,3,3])),
         _=>false,
     };
-    if valid{Ok(())}else{Err(format!("This file is not a compatible FLUX {role} component"))}
+    let minimum=match role{"clip_l"=>190,"t5xxl"=>219,"vae"=>240,_=>usize::MAX};
+    if valid&&h.as_object().is_some_and(|o|o.len()>=minimum){Ok(())}else{Err(format!("This file is not a compatible FLUX {role} component"))}
 }
 
 #[cfg(test)]mod tests{
     use super::*;
+    #[test]#[ignore="Requires separately acquired real acceptance assets"]
+    fn acquired_architecture_assets(){
+        let dir=std::path::PathBuf::from(std::env::var_os("ASTRA_IMAGE_TEST_ASSETS").expect("explicit asset directory required"));
+        for (name,kind) in [("schnell.gguf","flux-schnell"),("dev-Q4_K_M.gguf","flux-dev"),("sdxl.safetensors","sdxl")]{let h=inspect(&dir.join(name)).unwrap();assert_eq!(if kind=="sdxl"{checkpoint_kind(&h)}else{flux_kind(&h)}.unwrap(),kind);}
+        for (name,role) in [("t5-Q4_K_M.gguf","t5xxl"),("clip_l.safetensors","clip_l"),("ae.safetensors","vae")]{component(&inspect(&dir.join(name)).unwrap(),role).unwrap();}
+    }
     #[test]fn architecture_is_tensor_based(){
         let mut h=json!({"img_in.weight":{"shape":[3072,64]},"txt_in.weight":{"shape":[3072,4096]},"double_blocks.18.img_attn.qkv.weight":{"shape":[9216,3072]},"single_blocks.37.linear1.weight":{"shape":[21504,3072]},"final_layer.linear.weight":{"shape":[64,3072]}});
+        assert!(flux_kind(&h).is_err());
+        for i in 0..19{for stream in ["img","txt"]{h[format!("double_blocks.{i}.{stream}_attn.qkv.weight")]=json!({"shape":[9216,3072]});h[format!("double_blocks.{i}.{stream}_mlp.0.weight")]=json!({"shape":[12288,3072]});}}
+        for i in 0..38{h[format!("single_blocks.{i}.linear1.weight")]=json!({"shape":[21504,3072]});h[format!("single_blocks.{i}.linear2.weight")]=json!({"shape":[3072,15360]});}
+        for i in 0..776{h[format!("fixture{i}")]=json!({});}
         assert_eq!(flux_kind(&h).unwrap(),"flux-schnell");
-        h["guidance_in.in_layer.weight"]=json!({"shape":[3072,256]});assert_eq!(flux_kind(&h).unwrap(),"flux-dev");
+        h["guidance_in.in_layer.weight"]=json!({"shape":[3072,256]});h["guidance_in.out_layer.weight"]=json!({"shape":[3072,3072]});assert_eq!(flux_kind(&h).unwrap(),"flux-dev");
         h["img_in.weight"]["shape"]=json!([3072,128]);assert!(flux_kind(&h).is_err());
         assert!(component(&json!({"shared.weight":{"shape":[32128,768]}}),"t5xxl").is_err());
-        assert!(component(&json!({"shared.weight":{"shape":[32128,4096]}}),"t5xxl").is_ok());
+        assert!(component(&json!({"shared.weight":{"shape":[32128,4096]}}),"t5xxl").is_err());
     }
     #[test]fn sdxl_requires_both_encoders_and_adm(){
         let mut h=json!({"model.diffusion_model.input_blocks.0.0.weight":{"shape":[320,4,3,3]},"first_stage_model.decoder.conv_out.weight":{"shape":[3,128,3,3]},"conditioner.embedders.0.transformer.text_model.embeddings.token_embedding.weight":{"shape":[49408,768]},"conditioner.embedders.1.model.token_embedding.weight":{"shape":[49408,1280]},"model.diffusion_model.label_emb.0.0.weight":{"shape":[1280,2816]}});
