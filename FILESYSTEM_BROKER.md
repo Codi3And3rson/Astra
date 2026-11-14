@@ -61,6 +61,12 @@ and display `C:\Users\Andersons\Desktop\new project` with executor
 `scoped-filesystem-broker` in both the task page and native owner dialog.
 Task: `terminal-1794617009164241400` (the legacy ID prefix is not the executor).
 Digest: `75b6440c73049a99724cfbcf30d2fccbc284730df72b6d94a9ae407633095e3d`.
-Owner decision and final native result remain pending. Three earlier exploratory
+Owner chose Yes in the native dialog. The task completed with a verified
+`scoped-filesystem-broker` receipt, and Astra displayed **Succeeded (verified)**.
+An independent lstat confirmed the exact target is a directory without the
+reparse-point attribute. Replay of this actual completed request was rejected,
+with its receipt unchanged. Native filesystem acceptance: **PASS**. Evidence:
+`AstraLocal/acceptance/ec1bef3c4766-1794599631038591800/filesystem-native-result.json`.
+The candidate remains unpromoted and uninstalled. Three earlier exploratory
 acceptance tasks were archived with their receipts preserved. Native observations
 are under the candidate acceptance directory, separate from the daily ledger.
