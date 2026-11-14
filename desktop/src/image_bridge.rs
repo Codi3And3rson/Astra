@@ -1,6 +1,35 @@
 use super::*;
 
 #[tauri::command]
+pub fn pick_image_model(window:tauri::WebviewWindow)->Result<Option<String>,String>{
+    use windows_sys::Win32::UI::Controls::Dialogs::*;
+    let mut buffer=vec![0u16;32768];let filter:Vec<u16>="Image model\0*.safetensors;*.gguf\0\0".encode_utf16().collect();
+    let mut d:OPENFILENAMEW=unsafe{std::mem::zeroed()};d.lStructSize=std::mem::size_of::<OPENFILENAMEW>() as u32;
+    d.hwndOwner=window.hwnd().map_err(|e|e.to_string())?.0 as _;d.lpstrFile=buffer.as_mut_ptr();d.nMaxFile=buffer.len() as u32;d.lpstrFilter=filter.as_ptr();
+    d.Flags=OFN_FILEMUSTEXIST|OFN_PATHMUSTEXIST|OFN_NOCHANGEDIR|OFN_DONTADDTORECENT;
+    if unsafe{GetOpenFileNameW(&mut d)}==0{let error=unsafe{CommDlgExtendedError()};if error!=0{return Err(format!("Model picker failed: {error}"));}return Ok(None);}
+    let len=buffer.iter().position(|c|*c==0).unwrap_or(buffer.len());Ok(Some(String::from_utf16_lossy(&buffer[..len])))
+}
+
+#[tauri::command]
+pub async fn import_image_model(path:String,state:tauri::State<'_,Bridge>)->Result<Value,String>{
+    if state.busy.swap(true,Ordering::SeqCst){return Err("Wait for the active model to finish.".into());}
+    let root=state.root.clone();
+    let result=tauri::async_runtime::spawn_blocking(move||{
+        use std::io::Read;
+        let p=PathBuf::from(path);if !p.is_absolute()||!p.extension().is_some_and(|x|x=="safetensors"||x=="gguf"){return Err("Choose a compatible safetensors or GGUF image checkpoint.".into());}
+        let db=rusqlite::Connection::open_with_flags(root.join(".runtime/state.sqlite"),rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).map_err(|e|e.to_string())?;
+        let raw:String=db.query_row("SELECT value FROM meta WHERE key='local_image_model'",[],|r|r.get(0)).map_err(|_|"Install the pinned image backend with tools/image_setup.py before importing models.")?;
+        let mut m:Value=serde_json::from_str(&raw).map_err(|e|e.to_string())?;
+        let old=m["model"].clone();let mut sha=Sha256::new();let mut f=fs::File::open(&p).map_err(|e|e.to_string())?;let mut buf=[0u8;65536];loop{let n=f.read(&mut buf).map_err(|e|e.to_string())?;if n==0{break;}sha.update(&buf[..n]);}
+        let hash=format!("{:x}",sha.finalize());let assets=m["assets"].as_array_mut().ok_or("Invalid image manifest")?;assets.retain(|a|a["path"]!=old);assets.push(json!({"path":p,"sha256":hash}));
+        m["model"]=json!(p);m["name"]=json!(p.file_stem().unwrap_or_default().to_string_lossy());m["model_source"]=json!("Owner-imported local checkpoint; compatibility verified at generation time");
+        let manifest=root.join(".runtime/image-import-manifest.json");fs::write(&manifest,serde_json::to_vec(&m).map_err(|e|e.to_string())?).map_err(|e|e.to_string())?;
+        cli(&root,&["configure-images",manifest.to_str().ok_or("Invalid manifest path")?])
+    }).await.map_err(|e|e.to_string());state.busy.store(false,Ordering::SeqCst);result?
+}
+
+#[tauri::command]
 pub async fn image_request(mut request:Value,state:tauri::State<'_,Bridge>)->Result<Value,String>{
     let generation=request["operation"]=="generate";
     if generation&&state.busy.swap(true,Ordering::SeqCst){return Err("Another model is running. Wait for it to finish or cancel it first.".into());}

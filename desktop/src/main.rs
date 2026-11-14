@@ -281,7 +281,7 @@ fn main(){
                 std::thread::spawn(move||{while app.state::<Bridge>().busy.load(Ordering::SeqCst){std::thread::sleep(std::time::Duration::from_millis(50));}app.exit(0);});
             }
         }})
-        .invoke_handler(tauri::generate_handler![image_bridge::image_request,image_bridge::image_upload,image_bridge::image_progress,manage_records,desktop_exit,desktop_fullscreen,save_ui_drafts,load_ui_drafts,snapshot,infer,propose,tool_propose,plan_tool,source_report,routine_control,credential_set,propose_terminal,cancel_terminal,search_memory,approve_and_run,revoke,cancel_inference,inference_status,select_model,pick_model])
+        .invoke_handler(tauri::generate_handler![image_bridge::pick_image_model,image_bridge::import_image_model,image_bridge::image_request,image_bridge::image_upload,image_bridge::image_progress,manage_records,desktop_exit,desktop_fullscreen,save_ui_drafts,load_ui_drafts,snapshot,infer,propose,tool_propose,plan_tool,source_report,routine_control,credential_set,propose_terminal,cancel_terminal,search_memory,approve_and_run,revoke,cancel_inference,inference_status,select_model,pick_model])
         .run(context).expect("Unable to open Adaptive desktop");
 }
 
