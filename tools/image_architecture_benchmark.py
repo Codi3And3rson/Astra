@@ -17,6 +17,7 @@ import native_acceptance as native
 
 ASSETS = Path.home() / 'AstraLocal/image-validation/architectures'
 CASES = {
+    'edit': 'Change the robot to cobalt blue while retaining the garden and the white ASTRA sign.',
     'composition': 'A studio photograph of exactly three objects on a white table: a red cube on the left, a blue sphere in the center, and a yellow cone on the right. Plain pale gray background, soft shadows. No other objects.',
     'text': 'A small friendly orange robot tending purple flowers in a sunlit garden, holding a white sign with the exact word ASTRA in bold black letters. Detailed illustration.',
     'quality': 'A cinematic photograph of a glass teapot containing amber tea beside a folded blue linen napkin on a dark wooden table, morning sunlight through a window, realistic reflections, fine textures, shallow depth of field.',

@@ -75,6 +75,48 @@ across cores; process peak is not GPU memory or total system use.
 
 ## Results
 
-Pending real-device benchmark completion and final native-interface verification.
-No quality, speed or compatibility claim should be inferred from compilation or
-synthetic tests alone.
+Device: Ryzen 9 6900HX (8 cores / 16 threads), AMD Radeon integrated UMA GPU,
+driver 32.0.21045.16010. Windows reports 29,794,021,376 physical bytes visible.
+The pinned engine reports FP16 and integer dot support, no matrix cores and no
+BF16 acceleration. Engine/DLLs are unchanged from the accepted SD 1.5 baseline.
+
+### Offloading comparison
+
+Same 768x768 Schnell Q4_K, seed 42, two Euler steps and composition prompt:
+
+| Configuration | Generation request wall time | Lowest available system RAM |
+| --- | ---: | ---: |
+| CPU T5 + CPU tiled VAE | 224.915 s | 7.62 GiB |
+| CPU T5 + Vulkan tiled VAE | 122.518 s | 8.14 GiB |
+
+The saved images differ by at most one 8-bit value in each RGB channel; mean
+absolute channel errors are 0.080 / 0.072 / 0.080. Both show exactly the requested
+red cube, blue sphere and yellow cone in the requested left-to-right order,
+on a white table against a pale gray background. This is a single prompt/seed,
+not a general quality guarantee. The first run overlapped the end of asset
+downloads; the optimized run had no acquisition or compilation running.
+
+Raw evidence:
+
+- CPU VAE: acceptance `fe623ae3bf82-1794640693799215400`, job
+  `arch-schnell-composition-1794641027654869800`.
+- Vulkan VAE: acceptance `02b409a91429-1794641281539086000`, job
+  `arch-schnell-composition-1794641584108534300`, plus `vae-comparison.json`.
+- Both are under `C:/Users/Andersons/AstraLocal/acceptance`; the actual PNGs,
+  model manifests, engine logs, system samples and PDH counters are retained.
+
+### Cancellation
+
+Dev Q4_K_M cancellation was requested 45 seconds after starting the broker.
+The broker returned a cancelled job (Windows exit 1223), no CPU retry and no
+remaining `sd-cli` process. The benchmark including sampler shutdown finished
+in 47.831 seconds. Its process receipt records 32.931 seconds of inference;
+earlier wall time includes hashing. Available system RAM remained above 11.78
+GiB and recovered after termination. This was a cancellation test during a
+concurrent build, not a speed benchmark.
+
+Evidence: first candidate above, job `arch-dev-text-1794641308686633300`.
+
+Balanced-quality benchmarks and final native-interface verification are pending.
+No broader quality or compatibility claim should be inferred from synthetic
+tests alone.
