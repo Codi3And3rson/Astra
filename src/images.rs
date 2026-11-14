@@ -82,6 +82,7 @@ fn check_output_isolation(rt:&Runtime)->Result<Value>{
 }
 
 fn generate(rt:&Runtime,q:Value,parent:Option<u32>)->Result<Value>{
+    let started=std::time::Instant::now();
     let id=text(&q,"id")?;id_ok(id)?;
     let instruction=text(&q,"instruction")?.trim();
     ensure!(!instruction.is_empty()&&instruction.len()<=2048&&!instruction.contains('\0'),"Describe the image within 2048 bytes");
@@ -103,8 +104,10 @@ fn generate(rt:&Runtime,q:Value,parent:Option<u32>)->Result<Value>{
     use windows_sys::Win32::System::SystemInformation::{GlobalMemoryStatusEx,MEMORYSTATUSEX};
     let mut mem:MEMORYSTATUSEX=unsafe{std::mem::zeroed()};mem.dwLength=std::mem::size_of::<MEMORYSTATUSEX>() as u32;
     ensure!(unsafe{GlobalMemoryStatusEx(&mut mem)}!=0&&mem.ullAvailPhys>=8*1024*1024*1024,"Image creation needs 8 GiB available RAM. Close other applications and retry.");
-    let planned=model::image_prompt(rt,id,instruction,context,&cancel)?;
-    let prompt=if let Some(p)=&planned{format!("{p}{style}")}else if context.is_empty(){format!("{instruction}{style}")}else{format!("{instruction}{style}, {context}")};
+    let planned=match model::image_prompt(rt,id,instruction,context,&cancel){Ok(p)=>p,Err(e)=>{
+        save(rt,id,&json!({"id":id,"instruction":instruction,"parent":reference,"request":q,"created":now(),"status":if cancel.cancelled(){"cancelled"}else{"failed"},"error":e.to_string(),"total_elapsed_ms":started.elapsed().as_millis()}))?;return Err(e);
+    }};
+    let prompt=if let Some((p,_))=&planned{format!("{p}{style}")}else if context.is_empty(){format!("{instruction}{style}")}else{format!("{instruction}{style}, {context}")};
     ensure!(prompt.len()<=6144,"Visual context is full; start a new image from a reference");
     let seed=q["seed"].as_i64().unwrap_or((std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_nanos()%2147483647) as i64);ensure!((0..=2147483647).contains(&seed),"Invalid seed");
     let backend=PathBuf::from(text(&cfg,"backend")?);let model_path=text(&cfg,"model")?;
@@ -117,6 +120,7 @@ fn generate(rt:&Runtime,q:Value,parent:Option<u32>)->Result<Value>{
     if let Some(p)=&init{sandbox::grant_read(&sid,p)?;}
     if let Some(p)=&mask{sandbox::grant_read(&sid,p)?;}
     let mut r=json!({"id":id,"instruction":instruction,"prompt":prompt,"prompt_preparation":if planned.is_some(){"verified local text model"}else{"direct prompt with retained context"},"parent":reference,"created":now(),"status":"started","width":w,"height":h,"steps":steps,"seed":seed,"influence":influence,"request":q,"memory_available_before":mem.ullAvailPhys});save(rt,id,&r)?;
+    r["prompt_preparation_measurement"]=planned.as_ref().map(|(_,m)|m.clone()).unwrap_or(Value::Null);
     let run=(||->Result<Value>{
         let device=match q["backend"].as_str().unwrap_or("auto"){"auto"|"vulkan"=>"vulkan0","cpu"=>"cpu",_=>bail!("Unsupported backend")};
         let args=vec!["-m".into(),model_path.into(),"-p".into(),prompt.clone(),"-n".into(),"blurry, low quality, watermark".into(),"-W".into(),w.to_string(),"-H".into(),h.to_string(),"--steps".into(),steps.to_string(),"--seed".into(),seed.to_string(),"--sampling-method".into(),"euler_a".into(),"--cfg-scale".into(),"7".into(),"--threads".into(),"8".into(),"--vae-tiling".into(),"--backend".into(),device.into(),"-o".into(),output_path.to_string_lossy().into_owned()];
@@ -124,15 +128,17 @@ fn generate(rt:&Runtime,q:Value,parent:Option<u32>)->Result<Value>{
         if let Some(p)=&mask{args.extend(["--mask".into(),p.to_string_lossy().into_owned()]);}
         let log=File::create(home(rt).join(format!("{id}.log")))?;
         cancel.check()?;
-        let mut result=sandbox::run_controlled(&name,&backend,&args,&log,Some(&log),300,12*1024*1024*1024,&mut||cancel.cancelled())?;
+        let quota_exceeded=||fs::metadata(&output_path).is_ok_and(|m|m.len()>16*1024*1024)||log.metadata().is_ok_and(|m|m.len()>16*1024*1024);
+        let mut result=sandbox::run_controlled(&name,&backend,&args,&log,Some(&log),300,12*1024*1024*1024,&mut||cancel.cancelled()||quota_exceeded())?;
         let mut actual=device;let mut fallback=Value::Null;
         if result.exit!=0&&!result.timed_out&&!result.cancelled&&!cancel.cancelled()&&q["backend"].as_str().unwrap_or("auto")=="auto" {
             fallback=json!({"backend":device,"exit":result.exit,"elapsed_ms":result.elapsed_ms,"peak_process_memory_bytes":result.peak_process_memory_bytes});
             let i=args.iter().position(|s|s=="--backend").context("backend argument")?;args[i+1]="cpu".into();actual="cpu";
-            result=sandbox::run_controlled(&name,&backend,&args,&log,Some(&log),300,12*1024*1024*1024,&mut||cancel.cancelled())?;
+            result=sandbox::run_controlled(&name,&backend,&args,&log,Some(&log),300,12*1024*1024*1024,&mut||cancel.cancelled()||quota_exceeded())?;
         }
         let receipt=json!({"elapsed_ms":result.elapsed_ms,"cpu_ms":result.cpu_ms,"peak_process_memory_bytes":result.peak_process_memory_bytes,"exit":result.exit,"timed_out":result.timed_out,"cancelled":result.cancelled,"backend":actual,"fallback_from":fallback,"memory_limit_bytes":12u64*1024*1024*1024});
         r["measurement"]=receipt.clone();
+        ensure!(!quota_exceeded(),"Image backend exceeded the output/log size limit");
         ensure!(!result.cancelled,"Image creation cancelled");ensure!(!result.timed_out,"Image creation exceeded the five minute limit; try draft quality");
         ensure!(result.exit==0,"Image backend failed; inspect the job log or select CPU");
         let bytes=fs::read(&output_path)?;ensure!(bytes.starts_with(b"\x89PNG\r\n\x1a\n")&&bytes.len()>100,"Backend produced no valid PNG image");
@@ -140,5 +146,6 @@ fn generate(rt:&Runtime,q:Value,parent:Option<u32>)->Result<Value>{
     })();
     // Revoke the one-file write grant before this image becomes a reusable version.
     sandbox::grant_read(&sid,&output_path)?;
+    r["total_elapsed_ms"]=json!(started.elapsed().as_millis());
     match run {Ok(_)=>{r["status"]=json!("complete");save(rt,id,&r)?;Ok(r)},Err(e)=>{r["status"]=json!(if cancel.cancelled(){"cancelled"}else{"failed"});r["error"]=json!(e.to_string());save(rt,id,&r)?;Err(e)}}
 }

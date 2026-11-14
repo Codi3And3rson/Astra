@@ -6,6 +6,7 @@ let redraw=()=>{},notify=()=>{};const previews=new Map();
 export function installImages(render,toast){redraw=render;notify=toast;}
 const selectedImage=()=>data.items.find(x=>x.id===selected&&!x.deleted);
 const request=q=>invoke('image_request',{request:q});
+function progressText(log){const steps=[...log.matchAll(/(\d+)\/(\d+)\s+-/g)].map(x=>[Number(x[1]),Number(x[2])]).filter(([n,total])=>total<=30&&n<=total);if(/decod|save result image/i.test(log.slice(-600)))return 'Finishing your image…';if(steps.length){const [n,total]=steps.at(-1);return `Creating image · step ${n} of ${total}`;}return 'Preparing your idea and loading the image model…';}
 async function preview(id){if(previews.has(id))return;const r=await request({operation:'read',id});let binary='';for(const x of r.bytes)binary+=String.fromCharCode(x);previews.set(id,'data:image/png;base64,'+btoa(binary));}
 async function load(){if(loading)return;loading=true;try{data=await request({operation:'list'});loaded=true;if(!selected){selected=[...data.items].reverse().find(x=>x.status==='complete'&&!x.deleted)?.id||'';reference=selected;}for(const item of data.items.filter(x=>!x.deleted&&['complete','reference'].includes(x.status)).slice(-40))await preview(item.id);}catch(e){message=String(e);}finally{loading=false;redraw();}}
 export const wantsImage=p=>mode||/\b(create|generate|draw|paint|make)\b[\s\S]*\b(image|picture|illustration|photo|artwork|portrait|icon)\b/i.test(p);
@@ -25,8 +26,9 @@ export function imagesWorkspace(){
 }
 async function generate(base){
  if(busy)return;const instruction=(base?.instruction||draft).trim();if(!instruction)return;
- busy=true;message='Validating and loading the local image model…';redraw();let timer=setInterval(async()=>{try{const r=await invoke('image_progress');if(r.active){const el=document.getElementById('image-status');if(el)el.textContent=(r.log||'Loading image model…').slice(-350);}}catch{}},1500);
- try{for(let i=0;i<Number(settings.count);i++){const result=await request({operation:'generate',...settings,instruction,reference,mask,...base});selected=result.id;reference=result.id;mask='';message='Image saved. Describe a change to continue.';await load();}draft='';}catch(e){message=String(e);notify(message,true);await load();}finally{clearInterval(timer);busy=false;redraw();}
+ busy=true;message='Preparing your image…';redraw();let timer=setInterval(async()=>{try{const r=await invoke('image_progress');if(r.active){const el=document.getElementById('image-status');if(el)el.textContent=progressText(r.log||'');}}catch{}},1500);
+ const initialReference=reference,initialMask=mask,initialSettings={...settings};
+ try{for(let i=0;i<Number(initialSettings.count);i++){const result=await request({operation:'generate',...initialSettings,instruction,reference:initialReference,mask:initialMask,...base});selected=result.id;reference=result.id;mask='';message='Image saved. Describe a change to continue.';await load();}draft='';}catch(e){message=String(e);notify(message,true);await load();}finally{clearInterval(timer);busy=false;redraw();}
 }
 async function upload(files){for(const file of [...files].slice(0,8)){
  if(!['image/png','image/jpeg','image/webp'].includes(file.type)||file.size>16*1024*1024)throw Error('Choose PNG, JPEG or WebP images under 16 MiB.');

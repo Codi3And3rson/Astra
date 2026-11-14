@@ -237,7 +237,7 @@ pub fn infer(rt: &mut Runtime, id: &str, request: &str, parent: Option<u32>) -> 
 
 /// Creative prompt drafting has no tools, task proposal, approval or execution authority.
 /// Returns None when no text model is configured; it never downloads a model.
-pub(crate) fn image_prompt(rt:&Runtime,id:&str,instruction:&str,context:&str,cancel:&crate::cancellation::Cancellation)->Result<Option<String>> {
+pub(crate) fn image_prompt(rt:&Runtime,id:&str,instruction:&str,context:&str,cancel:&crate::cancellation::Cancellation)->Result<Option<(String,serde_json::Value)>> {
     let configured:bool=rt.db.query_row("SELECT EXISTS(SELECT 1 FROM meta WHERE key='local_model')",[],|r|r.get(0))?;
     if !configured{return Ok(None);}
     let m=read_config(rt)?;let defaults=Profile::default();let profile=m.profile.as_ref().unwrap_or(&defaults);profile.validate()?;
@@ -253,7 +253,8 @@ pub(crate) fn image_prompt(rt:&Runtime,id:&str,instruction:&str,context:&str,can
     ensure!(result.exit==0&&!result.timed_out&&!result.cancelled,"Creative prompt drafting failed or was cancelled");
     drop(output);let raw=fs::read_to_string(output_path)?;ensure!(raw.len()<=16384,"Creative prompt exceeds limit");
     let clean=raw.replace("[end of text]","").trim().trim_matches('"').to_owned();
-    ensure!(!clean.is_empty()&&clean.len()<=2048&&!clean.contains('\0'),"Text model returned an invalid creative prompt");Ok(Some(clean))
+    ensure!(!clean.is_empty()&&clean.len()<=2048&&!clean.contains('\0'),"Text model returned an invalid creative prompt");
+    Ok(Some((clean,serde_json::json!({"model":m.name,"elapsed_ms":result.elapsed_ms,"cpu_ms":result.cpu_ms,"peak_process_memory_bytes":result.peak_process_memory_bytes}))))
 }
 
 pub fn infer_tool(rt:&mut Runtime,id:&str,action:&str,request:&str,parent:Option<u32>)->Result<()> {
