@@ -92,6 +92,8 @@ def run(args):
                 hardware=str(hardware),minimum_available_bytes=min(s['available_bytes'] for s in samples),
                 memory_before=samples[0],memory_after=memory(),cancel_requested=cancelled)
     w.atomic(base/(ident+'-benchmark.json'),result);print(json.dumps(result,indent=2),flush=True)
+    if p.returncode and not cancelled:
+        raise SystemExit(p.returncode)
 
 if __name__=='__main__':
     p=argparse.ArgumentParser(__doc__);p.add_argument('candidate');p.add_argument('model',choices=['sd15','sdxl','schnell','dev'])

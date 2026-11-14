@@ -117,6 +117,28 @@ concurrent build, not a speed benchmark.
 
 Evidence: first candidate above, job `arch-dev-text-1794641308686633300`.
 
-Balanced-quality benchmarks and final native-interface verification are pending.
-No broader quality or compatibility claim should be inferred from synthetic
-tests alone.
+### Completed benchmark suite
+
+Candidate `02b409a91429-1794641281539086000`. Runs were sequential with no build or acquisition active. Every run succeeded without fallback, timeout or memory-pressure termination.
+
+| Model / case | Size / steps | Wall / inference (s) | Job peak / working set (GiB) | Minimum free RAM (GiB) | GPU peak | CPU mean |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| dev / text | 768 square / 20 | 925.7 / 911.3 | 3.75 / 11.73 | 8.38 | 99.9% | 3.2% |
+| schnell / composition | 768 square / 2 | 122.5 / 110.2 | 3.88 / 12.00 | 8.14 | 99.1% | 4.8% |
+| schnell / text | 768 square / 4 | 214.5 / 200.9 | 3.83 / 11.97 | 7.92 | 99.6% | 3.7% |
+| sd15 / composition | 512 square / 20 | 69.6 / 66.3 | 3.55 / 0.88 | 19.89 | 100.0% | 3.1% |
+| sdxl / composition | 768 square / 20 | 256.5 / 247.8 | 3.48 / 6.79 | 13.78 | 99.4% | 2.7% |
+
+Job peak is Windows job committed process accounting; working set includes mapped resident weights and is sampled separately. GPU peak is the maximum valid per-engine sample, not a sustained utilization claim. CPU mean is process CPU time divided by inference wall time and 16 logical processors. Nonzero-status and out-of-range PDH samples were excluded (counts retained in the JSON).
+
+Schnell correctly bound the three colors/shapes/order and rendered exact ASTRA text. Dev also rendered exact ASTRA text with coherent detail but showed the robot posing rather than tending flowers; this one paired prompt did not demonstrate an instruction-following advantage over Schnell. SDXL rendered clean surfaces but failed color/shape bindings and order. DreamShaper produced only two objects and also failed exact composition. These are direct inspections of actual saved PNGs, not automated quality scores or a broad statistical comparison.
+
+Raw job IDs, SHA-256 values, CPU time, memory, counter exclusions and visual criteria are in `architecture-summary.json` and `visual-assessment.json` in that candidate acceptance directory. Run `python tools/image_architecture_report.py CANDIDATE` to reproduce numeric summaries.
+
+### Scope and remaining verification
+
+The supported added families are full SDXL base checkpoints and FLUX.1 Schnell/Dev GGUF with the validated component layouts. SDXL refiners, split SDXL bundles, FLUX.2/Kontext, arbitrary GGUF quantization types and cross-family SD 1.5 adapters are not claimed supported. Only these six pinned assets were device-tested. CLIP-L remains FP16; the much larger T5 encoder uses Q4_K_M.
+
+Large-model CPU-only execution, 1024-square generation, all seeds/styles, and exhaustive GGUF corruption fuzzing were not device-certified. The 2 GiB memory-pressure guard was not tested by deliberately exhausting this workstation. Dev is compatible but slow on this integrated GPU; Schnell is the practical tested FLUX option. DreamShaper remains the preserved fast baseline.
+
+Final native-interface and release verification is in progress.
