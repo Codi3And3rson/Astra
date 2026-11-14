@@ -1,7 +1,7 @@
 # Native image architecture acceptance
 
-Status: implementation and device evaluation in progress. This is not a promotion
-record. The accepted SD 1.5 workflow remains documented in
+Status: implementation, device evaluation and final native acceptance completed
+within the tested scope below on 2026-11-14. This is not a promotion record. The accepted SD 1.5 workflow remains documented in
 `NATIVE_IMAGES_ACCEPTANCE.md`. No installed application, daily runtime, selected
 release, original model or historical evidence is replaced by this work.
 
@@ -135,10 +135,77 @@ Schnell correctly bound the three colors/shapes/order and rendered exact ASTRA t
 
 Raw job IDs, SHA-256 values, CPU time, memory, counter exclusions and visual criteria are in `architecture-summary.json` and `visual-assessment.json` in that candidate acceptance directory. Run `python tools/image_architecture_report.py CANDIDATE` to reproduce numeric summaries.
 
-### Scope and remaining verification
+### Supported scope and limitations
 
 The supported added families are full SDXL base checkpoints and FLUX.1 Schnell/Dev GGUF with the validated component layouts. SDXL refiners, split SDXL bundles, FLUX.2/Kontext, arbitrary GGUF quantization types and cross-family SD 1.5 adapters are not claimed supported. Only these six pinned assets were device-tested. CLIP-L remains FP16; the much larger T5 encoder uses Q4_K_M.
 
 Large-model CPU-only execution, 1024-square generation, all seeds/styles, and exhaustive GGUF corruption fuzzing were not device-certified. The 2 GiB memory-pressure guard was not tested by deliberately exhausting this workstation. Dev is compatible but slow on this integrated GPU; Schnell is the practical tested FLUX option. DreamShaper remains the preserved fast baseline.
 
-Final native-interface and release verification is in progress.
+### Final packaged native acceptance
+
+Verified candidate `26f2c1d4f7a3-1794671807689448600` was built from source
+`26f2c1d4f7a3e7e548c5738fb8a6a555b98a53ee`. The complete offline pipeline passed:
+15 regression groups, six frontend suites, Rust package tests and packaged
+release/pair/AppContainer smoke checks. No schema migration or promotion occurred.
+The benchmark candidate above predates parser and pending-import UI hardening;
+inference settings are unchanged. The final package was additionally exercised
+with the real assets through its Windows interface:
+
+- Imported Schnell through the file picker. DreamShaper stayed active while the
+  missing-component notice tracked CLIP-L, T5 and VAE imports. Activation occurred
+  only after the final component passed validation; pending state was removed.
+- Generated and displayed a 768-square, four-step Schnell image using automatic
+  backend/settings. Job `image-1794672699733904100` completed in 180.268 seconds
+  of inference, exit 0, no fallback or memory-pressure termination. Job peak was
+  4,120,383,488 bytes; minimum available system RAM was 8,794,480,640 bytes.
+  The image shows an orange robot, purple flowers and an exact white ASTRA sign.
+  Native seed was 1174664312; this is additional functional evidence, not the
+  controlled seed-42 benchmark comparison.
+- Imported Dev Q4_K_M through the picker, reusing validated FLUX components.
+  Regenerate followed by Cancel produced job `image-1794672952646253400`,
+  architecture `flux-dev`, cancelled=true, exit 1223, no fallback. Its inference
+  receipt is 35.723 seconds. No image-engine process remained after cancellation.
+  The interface currently prefixes the cancellation notice with `error:`; the
+  stored status is correctly `cancelled`. This is a presentation limitation.
+- Imported SDXL through the picker. Its enrollment contains no carried-over FLUX
+  components. The selector retained Dev, Schnell, SDXL and DreamShaper; selecting
+  DreamShaper and pressing Use selected model restored the original enrollment.
+- Closed and relaunched the isolated acceptance app. DreamShaper remained active;
+  the generated image, cancelled record and all six prior fixture images persisted.
+  All six fixture PNG hashes match their pre-walkthrough values.
+
+Evidence is under
+`C:/Users/Andersons/AstraLocal/acceptance/26f2c1d4f7a3-1794671807689448600`:
+`native-architecture-acceptance.json`, `native-model-catalog.json`,
+`native-restart-accessibility.txt`, `native-*.png`, `preservation-checks.json`,
+and `data/.runtime/images/image-*.json`, `.log`, `.png`.
+The accessibility tree is evidence of native controls, not screen-reader testing;
+a screen-reader walkthrough remains NOT TESTED.
+
+### Failures and preservation audit
+
+The broker negative tests rejected missing T5, a cross-family model declaration
+and an unpinned VAE, preserving the active model each time. Evidence:
+`02b409a91429-1794641281539086000/architecture-negative-tests.json`.
+
+The SD 1.5 reference edit `arch-sd15-edit-1794643345676879900` completed with its
+parent retained (36.188 seconds inference). It failed the requested semantic edit:
+the robot stayed largely orange, anatomy changed and the sign became TAR instead
+of ASTRA. This validates the reference workflow, not edit fidelity. It overlapped
+a build and is excluded from the controlled performance table.
+
+Build `810855b23c8f-1794643322114717500` failed on a JSON macro expression; the
+parenthesized-expression fix is in final source `26f2c1d`. An earlier build of
+that source was interrupted before release completion; the final candidate above
+reran the entire pipeline successfully. A native launch attempted during a
+concurrent broker operation was rejected by the operation lock and succeeded
+after that operation ended. No security bypass was used.
+
+All 49 installed files compared with their preserved copies match SHA-256.
+DreamShaper remains
+`879db523c30d3b9017143d56705015e15a2cb5628762c11d086fed9538abd7fd`.
+The daily state is unchanged: current `ee2edba2a1c5-1794639288800413500`, previous
+`5a48d59076dc-1794621215863103100`, snapshot `1794640126074395700`.
+Tests used only synthetic acceptance data. AEGIS and offline isolation gates
+passed; no installed app, daily release, original model or historical runtime
+was replaced. No additional image features were started.
