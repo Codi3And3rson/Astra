@@ -1,6 +1,6 @@
 # Native offline image creation
 
-Status: implementation under device acceptance. Do not promote based on this document.
+Status: core workflow device-verified. See `NATIVE_IMAGES_ACCEPTANCE.md` for the exact packages, measurements, evidence and limitations. Promotion remains a separate explicit operation.
 The installed Astra, selected release and daily ledger are unchanged.
 
 ## Isolation and storage
