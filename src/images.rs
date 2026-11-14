@@ -27,13 +27,14 @@ fn text<'a>(v:&'a Value,k:&str)->Result<&'a str>{v[k].as_str().context(format!("
 pub fn manage(rt:&Runtime,q:Value,parent:Option<u32>)->Result<Value>{
     fs::create_dir_all(home(rt))?;
     match text(&q,"operation")? {
+        "check-output-isolation"=>check_output_isolation(rt),
         "list"=>{
             let mut items=Vec::new();for file in fs::read_dir(home(rt))? {let p=file?.path();if p.extension().is_some_and(|x|x=="json"){items.push(serde_json::from_slice::<Value>(&fs::read(p)?)?);}}
             items.sort_by_key(|x|x["created"].as_i64().unwrap_or(0));
             let ready=config(rt).is_ok();
             let model:Option<String>=rt.db.query_row("SELECT value FROM meta WHERE key='local_image_model'",[],|r|r.get(0)).optional()?;
             let model=model.and_then(|s|serde_json::from_str::<Value>(&s).ok()).map(|v|v["name"].clone());
-            Ok(json!({"items":items,"ready":ready,"model":model,"features":{"txt2img":ready,"img2img":ready,"multiple_conditioning":false,"inpainting":false,"transparent":false,"upscale":false,"outpaint":false,"pose":false,"character":false}}))
+            Ok(json!({"items":items,"ready":ready,"model":model,"features":{"txt2img":ready,"img2img":ready,"multiple_conditioning":false,"inpainting":ready,"transparent":false,"upscale":false,"outpaint":false,"pose":false,"character":false}}))
         },
         "import"=>{
             let _lock=operation_lock(&rt.root)?;
@@ -59,6 +60,27 @@ pub fn manage(rt:&Runtime,q:Value,parent:Option<u32>)->Result<Value>{
     }
 }
 
+fn check_output_isolation(rt:&Runtime)->Result<Value>{
+    model::gate(rt)?;let _lock=operation_lock(&rt.root)?;
+    let dir=home(rt).join(format!("probe-{}",std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_nanos()));fs::create_dir(&dir)?;
+    let output=dir.join("allowed.png");let protected=dir.join("protected.txt");let forbidden=dir.join("forbidden.txt");
+    fs::write(&output,b"")?;fs::write(&protected,b"synthetic protected journal")?;
+    let name=format!("{}.ImageOutputProbe",rt.name());let worker=rt.binary();let sid=sandbox::setup(&name,&worker)?;
+    let result=(||->Result<Value>{
+        sandbox::grant_read(&sid,&dir)?;sandbox::grant_image_output(&sid,&output)?;
+        let args=vec!["worker-image-probe".into(),output.to_string_lossy().into_owned(),protected.to_string_lossy().into_owned(),forbidden.to_string_lossy().into_owned()];
+        let mut reports=Vec::new();for allowed in [true,false]{
+            if !allowed{sandbox::grant_read(&sid,&output)?;}
+            let path=dir.join(if allowed{"before.probe"}else{"after.probe"});let f=File::create(&path)?;
+            let outcome=sandbox::run(&name,&worker,&args,&f,10,128*1024*1024)?;drop(f);ensure!(outcome.exit==0,"image boundary probe failed");
+            let r:Value=serde_json::from_slice(&fs::read(path)?)?;ensure!(r["write_allowed"]==allowed,"image write grant transition failed");reports.push(r);
+        }
+        ensure!(!forbidden.exists()&&fs::read(protected)?==b"synthetic protected journal","image probe changed protected data");
+        Ok(json!({"passed":true,"before_and_after":reports}))
+    })();
+    sandbox::remove_profile(&name,&[worker,dir,output])?;result
+}
+
 fn generate(rt:&Runtime,q:Value,parent:Option<u32>)->Result<Value>{
     let id=text(&q,"id")?;id_ok(id)?;
     let instruction=text(&q,"instruction")?.trim();
@@ -73,26 +95,33 @@ fn generate(rt:&Runtime,q:Value,parent:Option<u32>)->Result<Value>{
     let influence=q["influence"].as_f64().unwrap_or(0.65);ensure!(influence.is_finite()&&(0.1..=0.9).contains(&influence),"Reference influence must be 0.1 to 0.9");
     let reference=q["reference"].as_str().filter(|s|!s.is_empty());
     let init=reference.map(|r|asset(rt,r)).transpose()?;
+    let mask=q["mask"].as_str().filter(|s|!s.is_empty()).map(|r|asset(rt,r)).transpose()?;
+    ensure!(mask.is_none()||init.is_some(),"Select a reference before using a mask");
     let previous=reference.map(|r|record(rt,r)).transpose()?;
     let context=previous.as_ref().and_then(|r|r["prompt"].as_str()).unwrap_or("");
     // Deterministic context retention. SD1.5 does not reason about edit instructions.
+    use windows_sys::Win32::System::SystemInformation::{GlobalMemoryStatusEx,MEMORYSTATUSEX};
+    let mut mem:MEMORYSTATUSEX=unsafe{std::mem::zeroed()};mem.dwLength=std::mem::size_of::<MEMORYSTATUSEX>() as u32;
+    ensure!(unsafe{GlobalMemoryStatusEx(&mut mem)}!=0&&mem.ullAvailPhys>=8*1024*1024*1024,"Image creation needs 8 GiB available RAM. Close other applications and retry.");
     let planned=model::image_prompt(rt,id,instruction,context,&cancel)?;
     let prompt=if let Some(p)=&planned{format!("{p}{style}")}else if context.is_empty(){format!("{instruction}{style}")}else{format!("{instruction}{style}, {context}")};
     ensure!(prompt.len()<=6144,"Visual context is full; start a new image from a reference");
     let seed=q["seed"].as_i64().unwrap_or((std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_nanos()%2147483647) as i64);ensure!((0..=2147483647).contains(&seed),"Invalid seed");
-    use windows_sys::Win32::System::SystemInformation::{GlobalMemoryStatusEx,MEMORYSTATUSEX};
-    let mut mem:MEMORYSTATUSEX=unsafe{std::mem::zeroed()};mem.dwLength=std::mem::size_of::<MEMORYSTATUSEX>() as u32;
-    ensure!(unsafe{GlobalMemoryStatusEx(&mut mem)}!=0&&mem.ullAvailPhys>=8*1024*1024*1024,"Image creation needs 8 GiB available RAM. Close other applications and retry.");
     let backend=PathBuf::from(text(&cfg,"backend")?);let model_path=text(&cfg,"model")?;
     let name=model::profile_name(rt,&m)?;let sid=sandbox::setup(&name,&backend)?;
+    // The CLI queries output-directory existence before writing the exact file.
+    // Read/list is non-inheriting; the journal and other versions remain unwritable.
+    sandbox::grant_read(&sid,&home(rt))?;
     let output_path=home(rt).join(format!("{id}.png"));let _output=OpenOptions::new().write(true).create_new(true).open(&output_path)?;drop(_output);
     sandbox::grant_image_output(&sid,&output_path)?;
     if let Some(p)=&init{sandbox::grant_read(&sid,p)?;}
+    if let Some(p)=&mask{sandbox::grant_read(&sid,p)?;}
     let mut r=json!({"id":id,"instruction":instruction,"prompt":prompt,"prompt_preparation":if planned.is_some(){"verified local text model"}else{"direct prompt with retained context"},"parent":reference,"created":now(),"status":"started","width":w,"height":h,"steps":steps,"seed":seed,"influence":influence,"request":q,"memory_available_before":mem.ullAvailPhys});save(rt,id,&r)?;
     let run=(||->Result<Value>{
         let device=match q["backend"].as_str().unwrap_or("auto"){"auto"|"vulkan"=>"vulkan0","cpu"=>"cpu",_=>bail!("Unsupported backend")};
         let args=vec!["-m".into(),model_path.into(),"-p".into(),prompt.clone(),"-n".into(),"blurry, low quality, watermark".into(),"-W".into(),w.to_string(),"-H".into(),h.to_string(),"--steps".into(),steps.to_string(),"--seed".into(),seed.to_string(),"--sampling-method".into(),"euler_a".into(),"--cfg-scale".into(),"7".into(),"--threads".into(),"8".into(),"--vae-tiling".into(),"--backend".into(),device.into(),"-o".into(),output_path.to_string_lossy().into_owned()];
         let mut args=args;if let Some(p)=&init{args.extend(["--init-img".into(),p.to_string_lossy().into_owned(),"--strength".into(),(1.0-influence).to_string()]);}
+        if let Some(p)=&mask{args.extend(["--mask".into(),p.to_string_lossy().into_owned()]);}
         let log=File::create(home(rt).join(format!("{id}.log")))?;
         cancel.check()?;
         let mut result=sandbox::run_controlled(&name,&backend,&args,&log,Some(&log),300,12*1024*1024*1024,&mut||cancel.cancelled())?;

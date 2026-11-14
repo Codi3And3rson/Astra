@@ -19,7 +19,7 @@ match the current broker/worker before inference. No new AEGIS grants or tool
 approvals are created by creative prompts. Optional local text-model prompt
 drafting has no tools or execution authority.
 
-Each job gets write access to one broker-created PNG file. That write grant is
+Each job gets non-inheriting read/list access to the image directory and write access to one broker-created PNG file. That write grant is
 replaced with read access before the result becomes a reusable version. The
 worker cannot write the image journal, ledger, reference originals or other
 versions. Reference and output digests are checked before reuse. Inputs and
@@ -96,8 +96,10 @@ isolation and real-device operation tests pass. Missing components stay disabled
 | Outpainting | Canvas expansion plus inpainting adapter; preserve source bounds and mask |
 | Orthographic/game/Meshy references | Prompt presets and export profiles; never claim geometrical consistency from a single diffusion prompt |
 
-These extension adapters are design contracts, not implemented features. The UI
-explicitly marks transparency, masks, pose/style conditioning, background removal,
+The mask path is implemented with a paintable or imported black-and-white mask;
+its device acceptance is recorded separately. Other extension adapters are design
+contracts, not implemented features. The UI explicitly marks transparency,
+pose/style conditioning, background removal,
 upscaling, outpainting and consistent character references unavailable.
 
 ## Evidence scope

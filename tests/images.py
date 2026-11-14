@@ -17,6 +17,7 @@ def png():
     return b'\x89PNG\r\n\x1a\n'+chunk(b'IHDR',struct.pack('>IIBBBBB',2,2,8,2,0,0,0))+chunk(b'IDAT',zlib.compress(b'\0'+b'\xff\0\0'*2+b'\0'+b'\0\xff\0'*2))+chunk(b'IEND',b'')
 try:
     call('init');call('check-isolation');before=call('events');assert image('list')['ready'] is False
+    assert image('check-output-isolation')['passed']
     assert 'Set up' in image('generate',ok=False,id='no-model',instruction='A forest')
     image('import',ok=False,inbox='../state.sqlite');image('read',ok=False,id='../state')
     inbox=ROOT/'image-inbox';inbox.mkdir();(inbox/'test').write_bytes(png())

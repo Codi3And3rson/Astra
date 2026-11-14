@@ -32,6 +32,16 @@ fn run() -> Result<()> {
     }
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.first().map(String::as_str) {
+        Some("worker-image-probe") => {
+            ensure!(args.len()==4,"image probe arguments");
+            let directory_visible=std::fs::metadata(std::path::Path::new(&args[1]).parent().unwrap()).is_ok();
+            let write_allowed=std::fs::write(&args[1],b"synthetic image output").is_ok();
+            let protected_read_denied=File::open(&args[2]).is_err();
+            let protected_write_denied=OpenOptions::new().write(true).open(&args[2]).is_err();
+            let sibling_create_denied=OpenOptions::new().write(true).create_new(true).open(&args[3]).is_err();
+            println!("{}",serde_json::json!({"directory_visible":directory_visible,"write_allowed":write_allowed,"protected_read_denied":protected_read_denied,"protected_write_denied":protected_write_denied,"sibling_create_denied":sibling_create_denied}));
+            ensure!(directory_visible&&protected_read_denied&&protected_write_denied&&sibling_create_denied,"image output boundary failed");
+        },
         Some("worker-write") => {
             let text: String = serde_json::from_str(
                 args.get(1)
