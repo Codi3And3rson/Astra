@@ -37,6 +37,15 @@ fn integrity(root:&Path)->Value {
 fn memory()->Value { unsafe {let mut m:MEMORYSTATUSEX=std::mem::zeroed();m.dwLength=std::mem::size_of::<MEMORYSTATUSEX>() as u32;if GlobalMemoryStatusEx(&mut m)!=0{json!({"total":m.ullTotalPhys,"available":m.ullAvailPhys,"load":m.dwMemoryLoad})}else{Value::Null}} }
 
 #[tauri::command]
+async fn manage_records(request:Value,state:tauri::State<'_,Bridge>)->Result<Value,String>{
+    let root=state.root.clone();
+    tauri::async_runtime::spawn_blocking(move||cli(&root,&["desktop-records",&request.to_string()])).await.map_err(|e|e.to_string())?
+}
+#[tauri::command]
+fn desktop_exit(window:tauri::WebviewWindow)->Result<(),String>{window.close().map_err(|e|e.to_string())}
+#[tauri::command]
+fn desktop_fullscreen(window:tauri::WebviewWindow)->Result<(),String>{window.set_fullscreen(!window.is_fullscreen().map_err(|e|e.to_string())?).map_err(|e|e.to_string())}
+#[tauri::command]
 fn save_ui_drafts(value:Value,state:tauri::State<'_,Bridge>)->Result<(),String>{ui_state::save(&state.root,&value)}
 #[tauri::command]
 fn load_ui_drafts(state:tauri::State<'_,Bridge>)->Result<Value,String>{ui_state::load(&state.root)}
@@ -49,9 +58,10 @@ async fn snapshot(state:tauri::State<'_,Bridge>)->Result<Value,String>{
         let capabilities=cli(&root,&["capabilities"]).unwrap_or_else(|_|json!([]));
         let workspaces=json!({"projects":cli(&root,&["projects"]).ok(),"routines":cli(&root,&["routines"]).ok(),"endpoints":cli(&root,&["endpoints"]).ok(),"devices":cli(&root,&["devices"]).ok(),"workflows":cli(&root,&["workflows"]).ok()});
         let events=cli(&root,&["events"])?;
+        let records=cli(&root,&["desktop-records",r#"{"operation":"list"}"#])?;
         let memories=cli(&root,&["recall",""])?;
         let evidence=fs::read(root.join("evidence/checkpoint-3.json")).ok().and_then(|b|serde_json::from_slice::<Value>(&b).ok());
-        Ok(json!({"workspaces":workspaces,"capabilities":capabilities,"tasks":tasks,"events":events,"memories":memories,"integrity":integrity(&root),"memory":memory(),"busy":busy,"benchmark":evidence,"root":root,"connected":true,"model":setup::configuration(&root)}))
+        Ok(json!({"records":records,"workspaces":workspaces,"capabilities":capabilities,"tasks":tasks,"events":events,"memories":memories,"integrity":integrity(&root),"memory":memory(),"busy":busy,"benchmark":evidence,"root":root,"connected":true,"model":setup::configuration(&root)}))
     }).await.map_err(|e|e.to_string())?
 }
 #[tauri::command]
@@ -270,7 +280,7 @@ fn main(){
                 std::thread::spawn(move||{while app.state::<Bridge>().busy.load(Ordering::SeqCst){std::thread::sleep(std::time::Duration::from_millis(50));}app.exit(0);});
             }
         }})
-        .invoke_handler(tauri::generate_handler![save_ui_drafts,load_ui_drafts,snapshot,infer,propose,tool_propose,plan_tool,source_report,routine_control,credential_set,propose_terminal,cancel_terminal,search_memory,approve_and_run,revoke,cancel_inference,inference_status,select_model,pick_model])
+        .invoke_handler(tauri::generate_handler![manage_records,desktop_exit,desktop_fullscreen,save_ui_drafts,load_ui_drafts,snapshot,infer,propose,tool_propose,plan_tool,source_report,routine_control,credential_set,propose_terminal,cancel_terminal,search_memory,approve_and_run,revoke,cancel_inference,inference_status,select_model,pick_model])
         .run(context).expect("Unable to open Adaptive desktop");
 }
 

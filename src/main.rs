@@ -1,3 +1,4 @@
+mod desktop_records;
 mod model;
 mod terminal;
 mod filesystem;
@@ -245,7 +246,9 @@ impl Runtime {
         self.root.join("outputs").join(format!("{digest}.txt"))
     }
     fn finish(&mut self, id: &str, state: &str, receipt: serde_json::Value) -> Result<()> {
+        let owned=if state=="completed" {let task=self.task(id)?;if task.proposal.action=="create_note" {Some(desktop_records::register_note(&self.root,id,&task.digest,&task.proposal.content)?)}else{None}}else{None};
         let tx = self.db.transaction()?;
+        if let Some(owner)=owned {tx.execute("INSERT OR REPLACE INTO meta(key,value) VALUES(?1,?2)",params![format!("desktop_output:{id}"),owner.to_string()])?;}
         tx.execute(
             "UPDATE tasks SET state=?2,receipt=?3 WHERE id=?1",
             params![id, state, receipt.to_string()],
@@ -574,6 +577,7 @@ fn run() -> Result<()> {
     }
     let mut rt = Runtime::open(&root)?;
     match command {
+        "desktop-records" => {let request=serde_json::from_str(arg(&args,3)?)?;println!("{}",desktop_records::manage(&mut rt,request)?);}
         "hold-for-update" => {
             let _operation=operation_lock(&root)?;
             use std::os::windows::fs::OpenOptionsExt;

@@ -1,3 +1,4 @@
+import * as desktopControls from '../desktop/frontend/desktop_controls.js';
 import {buildSteps,stepRow,collectSteps,draftPayload} from '../desktop/frontend/usability_finish.js';
 import {guidedField,guidedValue,picker,friendlyNames,descriptions} from '../desktop/frontend/guided_capabilities.js';
 import {taskPage,terminalHome,titleOf,taskList} from '../desktop/frontend/task_flow.js';
@@ -18,14 +19,15 @@ const element = key => {
 };
 const s = {view:'command',data:null,error:'',busy:false,draft:'',query:'',toolFilter:'All',memoryQuery:''};
 const snapshot = {tasks:[],events:[],memories:[],integrity:{runtime:true,model:true}};
-const context = vm.createContext({...components,buildSteps,stepRow,collectSteps,draftPayload,guidedField,guidedValue,picker,friendlyNames,descriptions,taskPage,terminalHome,titleOf,taskList,icon,forms,capabilityIds,s,prefs:{notifications:true,pins:[]},sessions:{},
-  savePrefs(){},saveSession(){},applyPrefs(){},TextEncoder,Date,console,
+const context = vm.createContext({...desktopControls,...components,buildSteps,stepRow,collectSteps,draftPayload,guidedField,guidedValue,picker,friendlyNames,descriptions,taskPage,terminalHome,titleOf,taskList,icon,forms,capabilityIds,s,prefs:{notifications:true,pins:[]},sessions:{},
+  savePrefs(){},saveSession(){},removeSession(){},applyPrefs(){},TextEncoder,Date,console,
   setInterval(){},setTimeout(){},clearTimeout(){},window:{},
-  document:{activeElement:null,addEventListener:(name,fn)=>handlers[name]=fn,
+  document:{activeElement:null,addEventListener:(name,fn)=>{const prior=handlers[name];handlers[name]=async e=>{if(prior)await prior(e);await fn(e);};},
     querySelectorAll:()=>[],getElementById:id=>element('#'+id),querySelector:selector=>selector==='#workflow-rows'||selector==='#workflow-builder-enabled'?null:selector.startsWith('dialog') ? (modal?{}:null) : element(selector)},
   invoke:async (name,args)=>{calls.push({name,args});if(name==='snapshot'){
     if(failSnapshot)throw Error('Fixture runtime unavailable');return snapshot;
   }if(name==='propose'){if(failPropose)throw Error('Fixture save failure');return {proposal:{id:'new-draft'}};}
+  if(name==='manage_records')return {affected:[]};
   if(name==='search_memory')return [{task:'older-note',content:'An older matching note',source:'fixture'}];
   if(name==='infer')return new Promise(resolve=>inferenceResolve=resolve);
   if(name==='cancel_inference')return {requested:true};
