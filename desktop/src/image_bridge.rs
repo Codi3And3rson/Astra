@@ -50,7 +50,7 @@ pub async fn import_image_model(path:String,component:Option<String>,state:tauri
 
 #[tauri::command]
 pub async fn image_request(mut request:Value,state:tauri::State<'_,Bridge>)->Result<Value,String>{
-    let generation=request["operation"]=="generate"||request["operation"]=="setup";
+    let generation=request["operation"]=="generate"||request["operation"]=="setup"||request["operation"]=="select-model";
     if generation&&state.busy.swap(true,Ordering::SeqCst){return Err("Another model is running. Wait for it to finish or cancel it first.".into());}
     let id=format!("image-{}",std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos());
     if generation {request["id"]=json!(id);*state.active.lock().map_err(|e|e.to_string())?=Some(id.clone());}

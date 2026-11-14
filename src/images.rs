@@ -28,6 +28,12 @@ pub fn manage(rt:&Runtime,q:Value,parent:Option<u32>)->Result<Value>{
     fs::create_dir_all(home(rt))?;
     match text(&q,"operation")? {
         "setup"=>crate::image_setup::setup(rt,text(&q,"id")?,parent),
+        "select-model"=>{
+            let selected=text(&q,"model_id")?;ensure!(selected.len()==64&&selected.bytes().all(|b|b.is_ascii_hexdigit()),"Invalid model selection");
+            let raw:String=rt.db.query_row("SELECT value FROM meta WHERE key=?1",[format!("image_catalog:{selected}")],|r|r.get(0))?;
+            let path=rt.root.join(format!("image-selection-{selected}.json"));fs::write(&path,raw)?;
+            model::configure_named_value(rt,&path,"local_image_model","image_isolation_verified")
+        },
         "check-output-isolation"=>check_output_isolation(rt),
         "list"=>{
             let mut items=Vec::new();for file in fs::read_dir(home(rt))? {let p=file?.path();if p.extension().is_some_and(|x|x=="json"){items.push(serde_json::from_slice::<Value>(&fs::read(p)?)?);}}
@@ -35,9 +41,11 @@ pub fn manage(rt:&Runtime,q:Value,parent:Option<u32>)->Result<Value>{
             let ready=config(rt).is_ok();
             let model:Option<String>=rt.db.query_row("SELECT value FROM meta WHERE key='local_image_model'",[],|r|r.get(0)).optional()?;
             let cfg=model.and_then(|s|serde_json::from_str::<Value>(&s).ok()).unwrap_or(Value::Null);
+            let mut models=Vec::new();
+            for row in rt.db.prepare("SELECT key,value FROM meta WHERE key LIKE 'image_catalog:%' ORDER BY key")?.query_map([],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?)))?{let (key,raw)=row?;let value:Value=serde_json::from_str(&raw)?;models.push(json!({"id":key.trim_start_matches("image_catalog:"),"name":value["name"],"active":value==cfg}));}
             let c=&cfg["components"];
             let inpaint=cfg["image_kind"]=="sd15-inpaint";
-            Ok(json!({"items":items,"ready":ready,"model":cfg["name"],"inpaint_only":inpaint,"components":{"control_kind":if inpaint{Value::Null}else{c["control_kind"].clone()},"control_net":!inpaint&&c["control_net"].is_string(),"style":!inpaint&&c["ip_adapter"].is_string()&&c["clip_vision"].is_string()},"features":{"txt2img":ready&&!inpaint,"img2img":ready&&!inpaint,"multiple_conditioning":false,"inpainting":ready,"transparent":false,"upscale":false,"outpaint":false,"pose":ready&&!inpaint&&c["control_kind"]=="pose","style":ready&&!inpaint&&c["ip_adapter"].is_string()&&c["clip_vision"].is_string(),"character":false}}))
+            Ok(json!({"items":items,"models":models,"architecture":cfg["image_kind"],"ready":ready,"model":cfg["name"],"inpaint_only":inpaint,"components":{"control_kind":if inpaint{Value::Null}else{c["control_kind"].clone()},"control_net":!inpaint&&c["control_net"].is_string(),"style":!inpaint&&c["ip_adapter"].is_string()&&c["clip_vision"].is_string()},"features":{"txt2img":ready&&!inpaint,"img2img":ready&&!inpaint,"multiple_conditioning":false,"inpainting":ready,"transparent":false,"upscale":false,"outpaint":false,"pose":ready&&!inpaint&&c["control_kind"]=="pose","style":ready&&!inpaint&&c["ip_adapter"].is_string()&&c["clip_vision"].is_string(),"character":false}}))
         },
         "import"=>{
             let _lock=operation_lock(&rt.root)?;

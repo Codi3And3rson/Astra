@@ -14,7 +14,7 @@ MODELS = {
     'dev-Q4_K_M.gguf': ('Eviation/flux-imatrix', 'experimental-from-f16-caesar/flux1-dev-Q4_K_M.gguf'),
     't5-Q4_K_M.gguf': ('city96/t5-v1_1-xxl-encoder-gguf', 't5-v1_1-xxl-encoder-Q4_K_M.gguf'),
     'clip_l.safetensors': ('comfyanonymous/flux_text_encoders', 'clip_l.safetensors'),
-    'ae.safetensors': ('black-forest-labs/FLUX.1-schnell', 'ae.safetensors'),
+    'ae.safetensors': ('Comfy-Org/Lumina_Image_2.0_Repackaged', 'split_files/vae/ae.safetensors'),
     'sdxl.safetensors': ('stabilityai/stable-diffusion-xl-base-1.0', 'sd_xl_base_1.0.safetensors'),
 }
 

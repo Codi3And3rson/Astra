@@ -250,7 +250,7 @@ pub(crate) fn configure_named_value(rt: &Runtime, path: &Path, key: &str, verifi
     );
     let tx=rt.db.unchecked_transaction()?;
     // Retain exact manifests for revoking only our read grants on uninstall.
-    if let Some(old)=prior { tx.execute("INSERT OR REPLACE INTO meta(key,value) VALUES(?1,?2)", params![format!("model_history:{}",hash(&old)),old])?; }
+    if let Some(old)=prior { if key=="local_image_model"{tx.execute("INSERT OR REPLACE INTO meta(key,value) VALUES(?1,?2)",params![format!("image_catalog:{}",hash(&old)),&old])?;}tx.execute("INSERT OR REPLACE INTO meta(key,value) VALUES(?1,?2)", params![format!("model_history:{}",hash(&old)),old])?; }
     tx.execute(
         "INSERT OR REPLACE INTO meta(key,value) VALUES(?1,?2)",
         params![key,serde_json::to_string(&m)?],
@@ -263,6 +263,10 @@ pub(crate) fn configure_named_value(rt: &Runtime, path: &Path, key: &str, verifi
             serde_json::to_string(&m)?
         ))],
     )?;
+    if key=="local_image_model"{
+        let current=serde_json::to_string(&m)?;
+        tx.execute("INSERT OR REPLACE INTO meta(key,value) VALUES(?1,?2)",params![format!("image_catalog:{}",hash(&current)),current])?;
+    }
     tx.commit()?;
     Ok(serde_json::json!({"model":m.name,"profile":name,"configured":true,"isolation":report}))
 }
