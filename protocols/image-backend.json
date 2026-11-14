@@ -1,0 +1,108 @@
+{
+  "version": 1,
+  "archive": {
+    "url": "https://github.com/leejet/stable-diffusion.cpp/releases/download/master-1094-3bad892/sd-master-3bad892-bin-win-vulkan-x64.zip",
+    "sha256": "bb7de83d68e66e2033f127554b64f9b5b0306beba614da9bec477d810aa909b7",
+    "bytes": 30055019
+  },
+  "backend_files": [
+    {
+      "name": "sd-cli.exe",
+      "sha256": "08e6afc10ffbf2a2b3a2d6b26b0f895ede37f9f3758e20954b47ce8bf2772324",
+      "bytes": 741376
+    },
+    {
+      "name": "ggml-base.dll",
+      "sha256": "ee182ddeeaa8135512ab6f5471374588660165eac4484426b55f06f69c41e0de",
+      "bytes": 720896
+    },
+    {
+      "name": "ggml-cpu-alderlake.dll",
+      "sha256": "37b74265f39a462dc64955627ab7a75ff050be013488819dc81510c354ed9970",
+      "bytes": 990208
+    },
+    {
+      "name": "ggml-cpu-cannonlake.dll",
+      "sha256": "02df134b7a0a5a2f085a6d55367869922ca108a135a5128f396c2aaf4b115c23",
+      "bytes": 1034752
+    },
+    {
+      "name": "ggml-cpu-cascadelake.dll",
+      "sha256": "8f4f2700f0fedcef005b3359471d870616db8a5f554aef57c3f8594017d09469",
+      "bytes": 1033728
+    },
+    {
+      "name": "ggml-cpu-haswell.dll",
+      "sha256": "2a8b6fb26d7b6e1f78011188c23f956328cd2d0cbb0dd8b7715d37f2b634fc0b",
+      "bytes": 991232
+    },
+    {
+      "name": "ggml-cpu-icelake.dll",
+      "sha256": "4ad8f8eadcab114e8be59ec7e05bcf25995869f8fa40d9cbb81bc820198bbe18",
+      "bytes": 1033728
+    },
+    {
+      "name": "ggml-cpu-sandybridge.dll",
+      "sha256": "36251b3bf712c18716facf6fa93c79175064eacf9ae657e83269fd36e9c73f53",
+      "bytes": 1019904
+    },
+    {
+      "name": "ggml-cpu-skylakex.dll",
+      "sha256": "f6c06f83059e793136e322e8858212b1ca96643ceaf49f8de66a8f306894cf67",
+      "bytes": 1034752
+    },
+    {
+      "name": "ggml-cpu-sse42.dll",
+      "sha256": "bbadfef87224fe7a7e7e7f8ca36932d7a5009f42817c57d7ceacab8f907a8104",
+      "bytes": 856576
+    },
+    {
+      "name": "ggml-cpu-x64.dll",
+      "sha256": "0389a0e5721099566d09651d197583be1bb960433d7076e3f5420a2930fb91cb",
+      "bytes": 857600
+    },
+    {
+      "name": "ggml-vulkan.dll",
+      "sha256": "b8d51c335645e386cd44f2f7302d9dda7043a51d56f546d30a874636c2514f5f",
+      "bytes": 40046592
+    },
+    {
+      "name": "ggml.dll",
+      "sha256": "cd16922f7b4f01a1a88f2a6fbe86014f903db73c0ac96f9b88cf580441a5949d",
+      "bytes": 58368
+    },
+    {
+      "name": "libsharpyuv.dll",
+      "sha256": "d39e2f4eb856ebf99b1952b09caebb2b93af94ef606ee01464e51a040d7bb3fb",
+      "bytes": 24576
+    },
+    {
+      "name": "libwebp.dll",
+      "sha256": "ed96f76e0b822e00d7503ed32239d69dced806b29dbb29bb18a8152d202c5241",
+      "bytes": 373248
+    },
+    {
+      "name": "libwebpmux.dll",
+      "sha256": "6f65475fe65001c7d120061d27ca22498e60ca5f8edf2a3b9b294cc5a3201592",
+      "bytes": 41984
+    },
+    {
+      "name": "stable-diffusion.dll",
+      "sha256": "e9d1f7be102c7929280f975736771eed00a898f0e7c9258c05cd03a6b0561358",
+      "bytes": 36812288
+    },
+    {
+      "name": "webm.dll",
+      "sha256": "5d0d0ad98ca623cda1fc38e09ec23e42c1bc4ee19b4925cae2b870cb3e55349d",
+      "bytes": 328192
+    }
+  ],
+  "model": {
+    "name": "DreamShaper_8_pruned.safetensors",
+    "url": "https://huggingface.co/Lykon/DreamShaper/resolve/228d79cb20811466f5c5710aa91f05dabd0b8a14/DreamShaper_8_pruned.safetensors",
+    "sha256": "879db523c30d3b9017143d56705015e15a2cb5628762c11d086fed9538abd7fd",
+    "bytes": 2132625894
+  },
+  "backend_source": "https://github.com/leejet/stable-diffusion.cpp/releases/tag/master-1094-3bad892",
+  "model_source": "https://huggingface.co/Lykon/DreamShaper/tree/228d79cb20811466f5c5710aa91f05dabd0b8a14"
+}

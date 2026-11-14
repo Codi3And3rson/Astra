@@ -1,6 +1,8 @@
 mod desktop_records;
 mod model;
 mod images;
+mod image_setup;
+mod image_pixels;
 mod terminal;
 mod filesystem;
 mod projects;

@@ -8,6 +8,7 @@ import json
 from pathlib import Path
 import urllib.request
 import zipfile
+import controlnet_layout
 
 TAG='master-1094-3bad892'
 MODEL_COMMIT='228d79cb20811466f5c5710aa91f05dabd0b8a14'
@@ -65,8 +66,9 @@ def components(assets):
         provenance.append(dict(name=name,source=url,sha256=expected))
     (folder/'provenance.json').write_text(json.dumps(provenance,indent=2),encoding='utf-8')
     value=manifest(assets)
-    value['components']=dict(control_net=str(folder/'control-canny.safetensors'),control_kind='canny',ip_adapter=str(folder/'ip-adapter.safetensors'),clip_vision=str(folder/'clip-vision.safetensors'))
-    for path in (folder/'control-canny.safetensors',folder/'ip-adapter.safetensors',folder/'clip-vision.safetensors'):value['assets'].append(dict(path=str(path),sha256=sha(path)))
+    for role in ('canny','pose'):controlnet_layout.convert(folder/f'control-{role}.safetensors',folder/f'control-{role}-sdcpp.safetensors')
+    value['components']=dict(control_net=str(folder/'control-canny-sdcpp.safetensors'),control_kind='canny',ip_adapter=str(folder/'ip-adapter.safetensors'),clip_vision=str(folder/'clip-vision.safetensors'))
+    for path in (folder/'control-canny-sdcpp.safetensors',folder/'ip-adapter.safetensors',folder/'clip-vision.safetensors'):value['assets'].append(dict(path=str(path),sha256=sha(path)))
     return value
 
 if __name__=='__main__':

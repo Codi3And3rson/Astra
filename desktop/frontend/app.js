@@ -1,4 +1,4 @@
-import {installImages,imagesWorkspace,imageConversation,wantsImage,sendImage} from './images.js';
+import {installImages,resetImageConversation,imagesWorkspace,imageConversation,wantsImage,sendImage} from './images.js';
 import {desktopToolbar,managementPage,desktopAction,recordNavigation,installDesktopControls} from './desktop_controls.js';
 import {buildSteps,stepRow,collectSteps,draftPayload} from './usability_finish.js';
 import {guidedField,guidedValue,picker,friendlyNames,descriptions} from './guided_capabilities.js';
@@ -135,7 +135,7 @@ document.addEventListener('click',async e=>{const el=e.target.closest('[data-act
  else if(a==='nav')navigate(el.dataset.view);
  else if(a==='command')navigate('command');
  else if(a==='refresh'){await refresh();toast(s.error||'Runtime view refreshed.',!!s.error);}
- else if(a==='new'){await invoke('manage_records',{request:{operation:'record',kind:'session',text:'New session'}});navigate('command');s.selected=null;s.draft='';s.attachment=null;render();document.querySelector('#composer')?.focus();}
+ else if(a==='new'){resetImageConversation();await invoke('manage_records',{request:{operation:'record',kind:'session',text:'New session'}});navigate('command');s.selected=null;s.draft='';s.attachment=null;render();document.querySelector('#composer')?.focus();}
  else if(a==='prompt'){s.draft=el.dataset.prompt;render();document.querySelector('#composer').focus();}
  else if(a==='send')await send();
  else if(a==='stop'){s.stopping=true;render();await invoke('cancel_inference');}

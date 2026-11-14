@@ -27,6 +27,7 @@ fn text<'a>(v:&'a Value,k:&str)->Result<&'a str>{v[k].as_str().context(format!("
 pub fn manage(rt:&Runtime,q:Value,parent:Option<u32>)->Result<Value>{
     fs::create_dir_all(home(rt))?;
     match text(&q,"operation")? {
+        "setup"=>crate::image_setup::setup(rt,text(&q,"id")?,parent),
         "check-output-isolation"=>check_output_isolation(rt),
         "list"=>{
             let mut items=Vec::new();for file in fs::read_dir(home(rt))? {let p=file?.path();if p.extension().is_some_and(|x|x=="json"){items.push(serde_json::from_slice::<Value>(&fs::read(p)?)?);}}
@@ -35,7 +36,8 @@ pub fn manage(rt:&Runtime,q:Value,parent:Option<u32>)->Result<Value>{
             let model:Option<String>=rt.db.query_row("SELECT value FROM meta WHERE key='local_image_model'",[],|r|r.get(0)).optional()?;
             let cfg=model.and_then(|s|serde_json::from_str::<Value>(&s).ok()).unwrap_or(Value::Null);
             let c=&cfg["components"];
-            Ok(json!({"items":items,"ready":ready,"model":cfg["name"],"components":{"control_kind":c["control_kind"],"control_net":c["control_net"].is_string(),"style":c["ip_adapter"].is_string()&&c["clip_vision"].is_string()},"features":{"txt2img":ready,"img2img":ready,"multiple_conditioning":false,"inpainting":ready,"transparent":false,"upscale":false,"outpaint":false,"pose":ready&&c["control_kind"]=="pose","style":ready&&c["ip_adapter"].is_string()&&c["clip_vision"].is_string(),"character":false}}))
+            let inpaint=cfg["image_kind"]=="sd15-inpaint";
+            Ok(json!({"items":items,"ready":ready,"model":cfg["name"],"inpaint_only":inpaint,"components":{"control_kind":if inpaint{Value::Null}else{c["control_kind"].clone()},"control_net":!inpaint&&c["control_net"].is_string(),"style":!inpaint&&c["ip_adapter"].is_string()&&c["clip_vision"].is_string()},"features":{"txt2img":ready&&!inpaint,"img2img":ready&&!inpaint,"multiple_conditioning":false,"inpainting":ready,"transparent":false,"upscale":false,"outpaint":false,"pose":ready&&!inpaint&&c["control_kind"]=="pose","style":ready&&!inpaint&&c["ip_adapter"].is_string()&&c["clip_vision"].is_string(),"character":false}}))
         },
         "import"=>{
             let _lock=operation_lock(&rt.root)?;
@@ -46,6 +48,7 @@ pub fn manage(rt:&Runtime,q:Value,parent:Option<u32>)->Result<Value>{
             ensure!(bytes.starts_with(b"\x89PNG\r\n\x1a\n"),"References must be normalized PNG images");
             ensure!(bytes.len()>=24,"Invalid PNG");let w=u32::from_be_bytes(bytes[16..20].try_into()?);let h=u32::from_be_bytes(bytes[20..24].try_into()?);
             ensure!(w>0&&h>0&&w<=4096&&h<=4096,"Reference dimensions exceed 4096 pixels");
+            crate::image_pixels::validate_bytes(&bytes)?;
             let id=format!("ref-{}",&hash(&bytes)[..32]);let dest=home(rt).join(format!("{id}.png"));
             if !dest.exists(){fs::write(&dest,&bytes)?;save(rt,&id,&json!({"id":id,"status":"reference","created":now(),"sha256":hash(&bytes),"instruction":"Reference image","width":w,"height":h}))?;}
             Ok(record(rt,&id)?)
@@ -87,22 +90,31 @@ fn generate(rt:&Runtime,q:Value,parent:Option<u32>)->Result<Value>{
     let id=text(&q,"id")?;id_ok(id)?;
     let instruction=text(&q,"instruction")?.trim();
     ensure!(!instruction.is_empty()&&instruction.len()<=2048&&!instruction.contains('\0'),"Describe the image within 2048 bytes");
+    let words=instruction.to_lowercase();
+    ensure!(!["transparent background","transparent png","remove the background","remove background","background removal"].iter().any(|s|words.contains(s)),"Transparent backgrounds and background removal are not yet available");
+    ensure!(!words.contains("outpaint")&&!words.contains("upscale this")&&!words.contains("upscale the")&&!words.starts_with("upscale "),"Outpainting and image upscaling are not yet available");
     let _lock=operation_lock(&rt.root)?;
     let cancel=cancellation::Cancellation::new(&rt.root,id,parent)?;cancel.check()?;
     let (_,cfg,m)=config(rt)?;let _assets=model::verified_files(&m)?;
     ensure!(!home(rt).join(format!("{id}.json")).exists(),"Image job already exists");
-    let (w,h)=match q["aspect"].as_str().unwrap_or("square"){"square"=>(512,512),"landscape"=>(640,384),"portrait"=>(384,640),_=>bail!("Unsupported aspect ratio")};
+    let aspect=q["aspect"].as_str().unwrap_or("auto");
+    let aspect=if aspect=="auto"{if ["landscape","panorama","widescreen","horizontal","wide image"].iter().any(|s|words.contains(s)){"landscape"}else if ["portrait","vertical","tall image"].iter().any(|s|words.contains(s)){"portrait"}else{"square"}}else{aspect};
+    let (w,h)=match aspect{"square"=>(512,512),"landscape"=>(640,384),"portrait"=>(384,640),_=>bail!("Unsupported aspect ratio")};
     let steps=match q["quality"].as_str().unwrap_or("balanced"){"draft"=>12,"balanced"=>20,"high"=>30,_=>bail!("Unsupported quality")};
     let style=match q["style"].as_str().unwrap_or("auto"){"auto"=>"","photo"=>", detailed photograph, natural lighting","illustration"=>", detailed illustration, harmonious colors","game"=>", game concept art, clear silhouette, plain background",_=>bail!("Unsupported style")};
     let influence=if q["influence"].is_null(){
-        if q["reference"].as_str().is_some_and(|r|!r.is_empty()){
-            let words=instruction.to_lowercase();if ["make ","change ","turn ","watercolor","reimagine"].iter().any(|s|words.contains(s)){0.4}else{0.5}
-        }else{0.65}
+        match q["conditioning"].as_str().unwrap_or("image"){
+            "composition"|"pose"=>0.85,"style"=>0.65,
+            _=>if q["reference"].as_str().is_some_and(|r|!r.is_empty()){
+                let words=instruction.to_lowercase();if ["make ","change ","turn ","watercolor","reimagine","repaint","replace","convert"].iter().any(|s|words.contains(s)){0.4}else{0.5}
+            }else{0.65}
+        }
     }else{q["influence"].as_f64().context("Reference influence must be numeric")?};ensure!(influence.is_finite()&&(0.1..=0.9).contains(&influence),"Reference influence must be 0.1 to 0.9");
     let reference=q["reference"].as_str().filter(|s|!s.is_empty());
     let init=reference.map(|r|asset(rt,r)).transpose()?;
     let mask=q["mask"].as_str().filter(|s|!s.is_empty()).map(|r|asset(rt,r)).transpose()?;
     ensure!(mask.is_none()||init.is_some(),"Select a reference before using a mask");
+    ensure!(cfg["image_kind"]!="sd15-inpaint"||(init.is_some()&&mask.is_some()),"This inpainting model needs a reference and an edit mask. Choose Edit an area first.");
     let conditioning=q["conditioning"].as_str().unwrap_or("image");
     let guide=q["guide"].as_str().filter(|s|!s.is_empty()).map(|r|asset(rt,r)).transpose()?;
     let components=&cfg["components"];
@@ -134,7 +146,7 @@ fn generate(rt:&Runtime,q:Value,parent:Option<u32>)->Result<Value>{
     if let Some(p)=&init{sandbox::grant_read(&sid,p)?;}
     if let Some(p)=&mask{sandbox::grant_read(&sid,p)?;}
     if let Some(p)=&guide{sandbox::grant_read(&sid,p)?;}
-    let mut r=json!({"id":id,"instruction":instruction,"prompt":prompt,"prompt_preparation":if planned.is_some(){"verified local text model"}else{"direct prompt with retained context"},"parent":reference,"created":now(),"status":"started","width":w,"height":h,"steps":steps,"seed":seed,"influence":influence,"request":q,"memory_available_before":mem.ullAvailPhys});save(rt,id,&r)?;
+    let mut r=json!({"id":id,"instruction":instruction,"prompt":prompt,"model":cfg["name"],"model_manifest_sha256":hash(serde_json::to_vec(&m)?),"prompt_preparation":if planned.is_some(){"verified local text model"}else{"direct prompt with retained context"},"parent":reference,"created":now(),"status":"started","width":w,"height":h,"steps":steps,"seed":seed,"influence":influence,"request":q,"memory_available_before":mem.ullAvailPhys});save(rt,id,&r)?;
     r["prompt_preparation_measurement"]=planned.as_ref().map(|(_,m)|m.clone()).unwrap_or(Value::Null);
     let run=(||->Result<Value>{
         let device=match q["backend"].as_str().unwrap_or("auto"){"auto"|"vulkan"=>"vulkan0","cpu"=>"cpu",_=>bail!("Unsupported backend")};
@@ -163,6 +175,14 @@ fn generate(rt:&Runtime,q:Value,parent:Option<u32>)->Result<Value>{
         ensure!(!quota_exceeded(),"Image backend exceeded the output/log size limit");
         ensure!(!result.cancelled,"Image creation cancelled");ensure!(!result.timed_out,"Image creation exceeded the five minute limit; try draft quality");
         ensure!(result.exit==0,"Image backend failed; inspect the job log or select CPU");
+        crate::image_pixels::validate(&output_path,w,h)?;
+        if let (Some(original),Some(mask))=(&init,&mask){
+            sandbox::grant_read(&sid,&output_path)?;
+            let raw=home(rt).join(format!("{id}-raw.png"));fs::copy(&output_path,&raw)?;
+            r["raw_backend_sha256"]=json!(hash(fs::read(raw)?));
+            crate::image_pixels::composite_mask(original,&output_path,mask)?;
+            r["mask_composited"]=json!(true);
+        }
         let bytes=fs::read(&output_path)?;ensure!(bytes.starts_with(b"\x89PNG\r\n\x1a\n")&&bytes.len()>100,"Backend produced no valid PNG image");
         r["sha256"]=json!(hash(&bytes));Ok(receipt)
     })();

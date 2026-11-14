@@ -24,6 +24,8 @@ pub struct Manifest {
     profile: Option<Profile>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     components: Option<ImageComponents>,
+    #[serde(default,skip_serializing_if="Option::is_none")]
+    image_kind:Option<String>,
 }
 
 #[derive(Serialize,Deserialize)]
@@ -88,6 +90,7 @@ pub(crate) fn verified_files(m: &Manifest) -> Result<Vec<File>> {
 }
 fn verified_files_controlled(m: &Manifest, check: &dyn Fn() -> Result<()>) -> Result<Vec<File>> {
     if let Some(p)=&m.profile {p.validate()?;}
+    ensure!(m.image_kind.as_deref().is_none_or(|s|s=="sd15"||s=="sd15-inpaint"),"Unsupported image model family");
     if let Some(c)=&m.components {
         ensure!(c.control_kind.as_deref().is_none_or(|s|s=="canny"||s=="pose"),"Unsupported ControlNet role");
         for path in [&c.control_net,&c.ip_adapter,&c.clip_vision].into_iter().flatten(){ensure!(m.assets.iter().any(|a|&a.path==path),"Image component is not hash-pinned");}
@@ -158,6 +161,9 @@ pub fn configure(rt: &Runtime, path: &Path) -> Result<()> {
     configure_named(rt,path,"local_model","model_isolation_verified")
 }
 pub(crate) fn configure_named(rt: &Runtime, path: &Path, key: &str, verification: &str) -> Result<()> {
+    println!("{}",configure_named_value(rt,path,key,verification)?);Ok(())
+}
+pub(crate) fn configure_named_value(rt: &Runtime, path: &Path, key: &str, verification: &str) -> Result<serde_json::Value> {
     gate(rt)?;
     let _operation_lock = operation_lock(&rt.root)?;
     let data = fs::read(path)?;
@@ -243,11 +249,7 @@ pub(crate) fn configure_named(rt: &Runtime, path: &Path, key: &str, verification
         ))],
     )?;
     tx.commit()?;
-    println!(
-        "{}",
-        serde_json::json!({"model":m.name,"profile":name,"configured":true,"isolation":report})
-    );
-    Ok(())
+    Ok(serde_json::json!({"model":m.name,"profile":name,"configured":true,"isolation":report}))
 }
 
 pub fn infer(rt: &mut Runtime, id: &str, request: &str, parent: Option<u32>) -> Result<()> {
@@ -474,6 +476,7 @@ mod tests {
             backend_source: "fixture".into(),
             profile: None,
             components: None,
+            image_kind:None,
         };
         let held = verified_files(&m).unwrap();
         let mut unpinned:serde_json::Value=serde_json::to_value(&m).unwrap();

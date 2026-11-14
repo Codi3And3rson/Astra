@@ -19,6 +19,8 @@ try:
     call('init');call('check-isolation');before=call('events');assert image('list')['ready'] is False
     assert image('check-output-isolation')['passed']
     assert 'Set up' in image('generate',ok=False,id='no-model',instruction='A forest')
+    assert 'not yet available' in image('generate',ok=False,id='no-alpha',instruction='Create an image with a transparent background')
+    assert 'not yet available' in image('generate',ok=False,id='no-upscale',instruction='Upscale this picture')
     image('import',ok=False,inbox='../state.sqlite');image('read',ok=False,id='../state')
     inbox=ROOT/'image-inbox';inbox.mkdir();(inbox/'test').write_bytes(png())
     r=image('import',inbox='test');ident=r['id'];assert r['status']=='reference'

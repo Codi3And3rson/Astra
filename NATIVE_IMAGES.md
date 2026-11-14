@@ -36,6 +36,17 @@ No database schema change or implicit merge with installed/daily data is made.
 
 ## Initial setup and isolated acceptance
 
+For ordinary use, open **Images** and choose **Set up image creation**. The native
+setup downloads about 2.2 GB, checks pinned file sizes and SHA-256 hashes, unpacks
+only the catalogued engine files and runs the existing isolation verification.
+It never downloads during generation. Cached verified setup also works offline.
+Cancellation removes the incomplete download, and a failed setup leaves the
+active model unchanged. Additional full SD 1.5 safetensors checkpoints are
+validated before activation; unsupported families and damaged files leave the
+current model unchanged. Inpainting checkpoints require a reference and mask.
+
+The following commands are development and isolated-acceptance tools:
+
 Initial asset acquisition is explicitly online; the build and generation paths
 do not download anything. The publisher model hash is pinned. The GitHub release
 asset digest is checked when supplied by GitHub, and the resolved archive hash
@@ -54,11 +65,13 @@ python tools/native_acceptance.py launch CANDIDATE
 The acceptance tool creates separate synthetic data and a separate WebView
 profile under `AstraLocal/acceptance/CANDIDATE`. It must never point at daily data.
 Additional compatible full checkpoints may be enrolled with Images → Import
-model after initial backend setup. Their original paths and hashes are retained;
-the backend rejects incompatible architectures during generation. A manifest
+model after initial backend setup. Their original paths and hashes are retained. The native importer checks the
+safetensors layout, complete-model signature and SD 1.5 input/encoder dimensions
+before activation. Component compatibility is checked by the backend. A manifest
 passing isolation is not a claim that every model architecture is supported.
-DreamShaper 8 is the initial SD 1.5 full checkpoint; split-component architectures
-are outside the initial adapter. CPU fallback is also available in Advanced.
+DreamShaper 8 is the initial SD 1.5 full checkpoint; split-component, GGUF and other
+model families are outside the native importer. Explicit developer manifests
+retain their prior scope. CPU fallback is also available in Advanced.
 
 ## Creative behavior
 
@@ -74,7 +87,11 @@ preserved in the library; selecting one chooses its influence. This does not
 claim simultaneous semantic conditioning from several images. Higher influence
 means lower denoising strength. Automatic influence uses a stronger edit for explicit
 changes and style transformations; the slider overrides it with a numeric value. It cannot guarantee identity, layout, exact text
-or precise object edits. The initial square output is 512 × 512; landscape and
+or precise object edits. Automatic aspect selection recognizes common landscape and portrait requests;
+automatic batch size recognizes requests for up to four images. Explicit controls
+override these defaults. Unsupported transparency, removal, outpainting and
+upscaling requests are declined rather than reported as successful generation.
+The initial square output is 512 × 512; landscape and
 portrait use 640 × 384 and 384 × 640. Quality controls steps (12/20/30).
 
 ## Extension boundary
@@ -104,10 +121,18 @@ installed. Style requires both IP-Adapter and its compatible CLIP vision encoder
 The native Advanced panel imports these local components. Their compatibility
 is checked by the backend at generation; missing components keep their roles
 unavailable. `python tools/image_setup.py components` performs optional initial
-online acquisition of pinned SD 1.5 components and records their provenance.
+online acquisition of pinned SD 1.5 components and records their provenance. Diffusers ControlNet tensor names are losslessly
+converted to the original SD 1.5 ControlNet layout required by the pinned engine;
+the source file and tensor bytes are preserved, and both hashes are recorded.
+The native importer rejects incompatible ControlNet layouts before activation.
 
-The mask path is implemented with a paintable or imported black-and-white mask;
-its device acceptance is recorded separately. Remaining extension adapters are design
+The mask path is implemented with a paintable or imported black-and-white mask.
+The owner broker composites the generated region over the preserved reference;
+black-mask pixels retain exact reference RGBA values at matching dimensions, and
+soft edges are blended. Aspect changes center-crop and bilinearly resize the
+reference. The raw backend PNG is retained alongside the final composited version.
+PNG decoding, dimensions and decoded allocations are bounded. Device acceptance
+is recorded separately. Remaining extension adapters are design
 contracts, not implemented features. The UI explicitly marks transparency,
 background removal,
 upscaling, outpainting and consistent character references unavailable.

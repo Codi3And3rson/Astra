@@ -15,7 +15,7 @@ const element = key => {
 };
 const s = {view:'command',data:null,error:'',busy:false,draft:'',query:'',toolFilter:'All',memoryQuery:''};
 const snapshot = {tasks:[],events:[],memories:[],integrity:{runtime:true,model:true}};
-const context = vm.createContext({imagesWorkspace:()=>'',imageConversation:()=>'',wantsImage:()=>false,sendImage:()=>{},installImages:()=>{},...components,icon,forms,capabilityIds,s,prefs:{notifications:true,pins:[]},sessions:{},
+const context = vm.createContext({resetImageConversation:()=>{},imagesWorkspace:()=>'',imageConversation:()=>'',wantsImage:()=>false,sendImage:()=>{},installImages:()=>{},...components,icon,forms,capabilityIds,s,prefs:{notifications:true,pins:[]},sessions:{},
   savePrefs(){},saveSession(){},applyPrefs(){},TextEncoder,Date,console,
   setInterval(){},setTimeout(){},clearTimeout(){},window:{},
   document:{activeElement:null,addEventListener:(name,fn)=>handlers[name]=fn,

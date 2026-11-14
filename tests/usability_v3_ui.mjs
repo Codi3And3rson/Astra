@@ -19,7 +19,7 @@ const element = key => {
 };
 const s = {view:'command',data:null,error:'',busy:false,draft:'',query:'',toolFilter:'All',memoryQuery:''};
 const snapshot = {tasks:[],events:[],memories:[],integrity:{runtime:true,model:true}};
-const context = vm.createContext({imagesWorkspace:()=>'',imageConversation:()=>'',wantsImage:()=>false,sendImage:()=>{},installImages:()=>{},...desktopControls,...components,buildSteps,stepRow,collectSteps,draftPayload,guidedField,guidedValue,picker,friendlyNames,descriptions,taskPage,terminalHome,titleOf,taskList,icon,forms,capabilityIds,s,prefs:{notifications:true,pins:[]},sessions:{},
+const context = vm.createContext({resetImageConversation:()=>{},imagesWorkspace:()=>'',imageConversation:()=>'',wantsImage:()=>false,sendImage:()=>{},installImages:()=>{},...desktopControls,...components,buildSteps,stepRow,collectSteps,draftPayload,guidedField,guidedValue,picker,friendlyNames,descriptions,taskPage,terminalHome,titleOf,taskList,icon,forms,capabilityIds,s,prefs:{notifications:true,pins:[]},sessions:{},
   savePrefs(){},saveSession(){},removeSession(){},applyPrefs(){},TextEncoder,Date,console,
   setInterval(){},setTimeout(){},clearTimeout(){},window:{},
   document:{activeElement:null,addEventListener:(name,fn)=>{const prior=handlers[name];handlers[name]=async e=>{if(prior)await prior(e);await fn(e);};},
