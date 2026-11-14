@@ -33,8 +33,9 @@ pub fn manage(rt:&Runtime,q:Value,parent:Option<u32>)->Result<Value>{
             items.sort_by_key(|x|x["created"].as_i64().unwrap_or(0));
             let ready=config(rt).is_ok();
             let model:Option<String>=rt.db.query_row("SELECT value FROM meta WHERE key='local_image_model'",[],|r|r.get(0)).optional()?;
-            let model=model.and_then(|s|serde_json::from_str::<Value>(&s).ok()).map(|v|v["name"].clone());
-            Ok(json!({"items":items,"ready":ready,"model":model,"features":{"txt2img":ready,"img2img":ready,"multiple_conditioning":false,"inpainting":ready,"transparent":false,"upscale":false,"outpaint":false,"pose":false,"character":false}}))
+            let cfg=model.and_then(|s|serde_json::from_str::<Value>(&s).ok()).unwrap_or(Value::Null);
+            let c=&cfg["components"];
+            Ok(json!({"items":items,"ready":ready,"model":cfg["name"],"components":{"control_kind":c["control_kind"],"control_net":c["control_net"].is_string(),"style":c["ip_adapter"].is_string()&&c["clip_vision"].is_string()},"features":{"txt2img":ready,"img2img":ready,"multiple_conditioning":false,"inpainting":ready,"transparent":false,"upscale":false,"outpaint":false,"pose":ready&&c["control_kind"]=="pose","style":ready&&c["ip_adapter"].is_string()&&c["clip_vision"].is_string(),"character":false}}))
         },
         "import"=>{
             let _lock=operation_lock(&rt.root)?;
@@ -93,11 +94,24 @@ fn generate(rt:&Runtime,q:Value,parent:Option<u32>)->Result<Value>{
     let (w,h)=match q["aspect"].as_str().unwrap_or("square"){"square"=>(512,512),"landscape"=>(640,384),"portrait"=>(384,640),_=>bail!("Unsupported aspect ratio")};
     let steps=match q["quality"].as_str().unwrap_or("balanced"){"draft"=>12,"balanced"=>20,"high"=>30,_=>bail!("Unsupported quality")};
     let style=match q["style"].as_str().unwrap_or("auto"){"auto"=>"","photo"=>", detailed photograph, natural lighting","illustration"=>", detailed illustration, harmonious colors","game"=>", game concept art, clear silhouette, plain background",_=>bail!("Unsupported style")};
-    let influence=q["influence"].as_f64().unwrap_or(0.65);ensure!(influence.is_finite()&&(0.1..=0.9).contains(&influence),"Reference influence must be 0.1 to 0.9");
+    let influence=if q["influence"].is_null(){
+        if q["reference"].as_str().is_some_and(|r|!r.is_empty()){
+            let words=instruction.to_lowercase();if ["make ","change ","turn ","watercolor","reimagine"].iter().any(|s|words.contains(s)){0.4}else{0.5}
+        }else{0.65}
+    }else{q["influence"].as_f64().context("Reference influence must be numeric")?};ensure!(influence.is_finite()&&(0.1..=0.9).contains(&influence),"Reference influence must be 0.1 to 0.9");
     let reference=q["reference"].as_str().filter(|s|!s.is_empty());
     let init=reference.map(|r|asset(rt,r)).transpose()?;
     let mask=q["mask"].as_str().filter(|s|!s.is_empty()).map(|r|asset(rt,r)).transpose()?;
     ensure!(mask.is_none()||init.is_some(),"Select a reference before using a mask");
+    let conditioning=q["conditioning"].as_str().unwrap_or("image");
+    let guide=q["guide"].as_str().filter(|s|!s.is_empty()).map(|r|asset(rt,r)).transpose()?;
+    let components=&cfg["components"];
+    match conditioning {
+        "image"=>{},
+        "composition"|"pose"=>{ensure!(init.is_some()&&mask.is_none(),"Choose a reference without an edit mask for conditioning");ensure!(components["control_net"].is_string()&&components["control_kind"]==if conditioning=="composition"{"canny"}else{"pose"},"Install a compatible ControlNet component for this reference role");},
+        "style"=>{ensure!(init.is_some()&&mask.is_none(),"Choose a style reference without an edit mask");ensure!(components["ip_adapter"].is_string()&&components["clip_vision"].is_string(),"Style conditioning requires compatible IP-Adapter and vision encoder components");},
+        _=>bail!("Unsupported reference role")
+    }
     let previous=reference.map(|r|record(rt,r)).transpose()?;
     let context=previous.as_ref().and_then(|r|r["prompt"].as_str()).unwrap_or("");
     // Deterministic context retention. SD1.5 does not reason about edit instructions.
@@ -119,12 +133,20 @@ fn generate(rt:&Runtime,q:Value,parent:Option<u32>)->Result<Value>{
     sandbox::grant_image_output(&sid,&output_path)?;
     if let Some(p)=&init{sandbox::grant_read(&sid,p)?;}
     if let Some(p)=&mask{sandbox::grant_read(&sid,p)?;}
+    if let Some(p)=&guide{sandbox::grant_read(&sid,p)?;}
     let mut r=json!({"id":id,"instruction":instruction,"prompt":prompt,"prompt_preparation":if planned.is_some(){"verified local text model"}else{"direct prompt with retained context"},"parent":reference,"created":now(),"status":"started","width":w,"height":h,"steps":steps,"seed":seed,"influence":influence,"request":q,"memory_available_before":mem.ullAvailPhys});save(rt,id,&r)?;
     r["prompt_preparation_measurement"]=planned.as_ref().map(|(_,m)|m.clone()).unwrap_or(Value::Null);
     let run=(||->Result<Value>{
         let device=match q["backend"].as_str().unwrap_or("auto"){"auto"|"vulkan"=>"vulkan0","cpu"=>"cpu",_=>bail!("Unsupported backend")};
         let args=vec!["-m".into(),model_path.into(),"-p".into(),prompt.clone(),"-n".into(),"blurry, low quality, watermark".into(),"-W".into(),w.to_string(),"-H".into(),h.to_string(),"--steps".into(),steps.to_string(),"--seed".into(),seed.to_string(),"--sampling-method".into(),"euler_a".into(),"--cfg-scale".into(),"7".into(),"--threads".into(),"8".into(),"--vae-tiling".into(),"--backend".into(),device.into(),"-o".into(),output_path.to_string_lossy().into_owned()];
-        let mut args=args;if let Some(p)=&init{args.extend(["--init-img".into(),p.to_string_lossy().into_owned(),"--strength".into(),(1.0-influence).to_string()]);}
+        let mut args=args;if let Some(p)=&init {
+            match conditioning {
+                "image"=>args.extend(["--init-img".into(),p.to_string_lossy().into_owned(),"--strength".into(),(1.0-influence).to_string()]),
+                "composition"|"pose"=>args.extend(["--control-net".into(),text(components,"control_net")?.into(),"--control-image".into(),guide.as_ref().unwrap_or(p).to_string_lossy().into_owned(),"--control-strength".into(),influence.to_string()]),
+                "style"=>args.extend(["--ip-adapter".into(),text(components,"ip_adapter")?.into(),"--clip_vision".into(),text(components,"clip_vision")?.into(),"--ip-adapter-image".into(),p.to_string_lossy().into_owned(),"--ip-adapter-strength".into(),influence.to_string()]),
+                _=>bail!("Unsupported reference role")
+            }
+        }
         if let Some(p)=&mask{args.extend(["--mask".into(),p.to_string_lossy().into_owned()]);}
         let log=File::create(home(rt).join(format!("{id}.log")))?;
         cancel.check()?;

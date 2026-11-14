@@ -72,7 +72,8 @@ settings, parent version and timing/memory receipt persist with each image.
 DreamShaper accepts one image-to-image reference at a time. Multiple uploads are
 preserved in the library; selecting one chooses its influence. This does not
 claim simultaneous semantic conditioning from several images. Higher influence
-means lower denoising strength. It cannot guarantee identity, layout, exact text
+means lower denoising strength. Automatic influence uses a stronger edit for explicit
+changes and style transformations; the slider overrides it with a numeric value. It cannot guarantee identity, layout, exact text
 or precise object edits. The initial square output is 512 × 512; landscape and
 portrait use 640 × 384 and 384 × 640. Quality controls steps (12/20/30).
 
@@ -96,10 +97,19 @@ isolation and real-device operation tests pass. Missing components stay disabled
 | Outpainting | Canvas expansion plus inpainting adapter; preserve source bounds and mask |
 | Orthographic/game/Meshy references | Prompt presets and export profiles; never claim geometrical consistency from a single diffusion prompt |
 
+ControlNet composition/pose and IP-Adapter style paths are implemented behind
+optional hash-pinned components. Composition creates a local Sobel edge guide.
+Pose conditioning accepts a prepared pose map; an automatic pose detector is not
+installed. Style requires both IP-Adapter and its compatible CLIP vision encoder.
+The native Advanced panel imports these local components. Their compatibility
+is checked by the backend at generation; missing components keep their roles
+unavailable. `python tools/image_setup.py components` performs optional initial
+online acquisition of pinned SD 1.5 components and records their provenance.
+
 The mask path is implemented with a paintable or imported black-and-white mask;
-its device acceptance is recorded separately. Other extension adapters are design
+its device acceptance is recorded separately. Remaining extension adapters are design
 contracts, not implemented features. The UI explicitly marks transparency,
-pose/style conditioning, background removal,
+background removal,
 upscaling, outpainting and consistent character references unavailable.
 
 ## Evidence scope

@@ -22,6 +22,21 @@ pub struct Manifest {
     backend_source: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     profile: Option<Profile>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    components: Option<ImageComponents>,
+}
+
+#[derive(Serialize,Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ImageComponents {
+    #[serde(default,skip_serializing_if="Option::is_none")]
+    control_net:Option<PathBuf>,
+    #[serde(default,skip_serializing_if="Option::is_none")]
+    control_kind:Option<String>,
+    #[serde(default,skip_serializing_if="Option::is_none")]
+    ip_adapter:Option<PathBuf>,
+    #[serde(default,skip_serializing_if="Option::is_none")]
+    clip_vision:Option<PathBuf>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -73,6 +88,10 @@ pub(crate) fn verified_files(m: &Manifest) -> Result<Vec<File>> {
 }
 fn verified_files_controlled(m: &Manifest, check: &dyn Fn() -> Result<()>) -> Result<Vec<File>> {
     if let Some(p)=&m.profile {p.validate()?;}
+    if let Some(c)=&m.components {
+        ensure!(c.control_kind.as_deref().is_none_or(|s|s=="canny"||s=="pose"),"Unsupported ControlNet role");
+        for path in [&c.control_net,&c.ip_adapter,&c.clip_vision].into_iter().flatten(){ensure!(m.assets.iter().any(|a|&a.path==path),"Image component is not hash-pinned");}
+    }
     ensure!(
         m.version == 1 && !m.name.is_empty() && m.name.len() <= 128,
         "invalid model manifest"
@@ -454,8 +473,12 @@ mod tests {
             model_source: "fixture".into(),
             backend_source: "fixture".into(),
             profile: None,
+            components: None,
         };
         let held = verified_files(&m).unwrap();
+        let mut unpinned:serde_json::Value=serde_json::to_value(&m).unwrap();
+        unpinned["components"]=serde_json::json!({"control_net":"C:\\not-enrolled.safetensors","control_kind":"canny"});
+        assert!(verified_files(&serde_json::from_value::<Manifest>(unpinned).unwrap()).is_err());
         assert!(OpenOptions::new().write(true).open(&path).is_err());
         assert!(fs::rename(&path, root.join("replaced.bin")).is_err());
         drop(held);

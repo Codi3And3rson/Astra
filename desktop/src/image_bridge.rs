@@ -12,7 +12,7 @@ pub fn pick_image_model(window:tauri::WebviewWindow)->Result<Option<String>,Stri
 }
 
 #[tauri::command]
-pub async fn import_image_model(path:String,state:tauri::State<'_,Bridge>)->Result<Value,String>{
+pub async fn import_image_model(path:String,component:Option<String>,state:tauri::State<'_,Bridge>)->Result<Value,String>{
     if state.busy.swap(true,Ordering::SeqCst){return Err("Wait for the active model to finish.".into());}
     let root=state.root.clone();
     let result=tauri::async_runtime::spawn_blocking(move||{
@@ -21,9 +21,13 @@ pub async fn import_image_model(path:String,state:tauri::State<'_,Bridge>)->Resu
         let db=rusqlite::Connection::open_with_flags(root.join(".runtime/state.sqlite"),rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).map_err(|e|e.to_string())?;
         let raw:String=db.query_row("SELECT value FROM meta WHERE key='local_image_model'",[],|r|r.get(0)).map_err(|_|"Install the pinned image backend with tools/image_setup.py before importing models.")?;
         let mut m:Value=serde_json::from_str(&raw).map_err(|e|e.to_string())?;
-        let old=m["model"].clone();let mut sha=Sha256::new();let mut f=fs::File::open(&p).map_err(|e|e.to_string())?;let mut buf=[0u8;65536];loop{let n=f.read(&mut buf).map_err(|e|e.to_string())?;if n==0{break;}sha.update(&buf[..n]);}
+        let field=match component.as_deref(){None=>None,Some("control-canny"|"control-pose")=>Some("control_net"),Some("ip-adapter")=>Some("ip_adapter"),Some("clip-vision")=>Some("clip_vision"),_=>return Err("Unsupported image component".into())};
+        let old=if let Some(field)=field{m["components"][field].clone()}else{m["model"].clone()};let mut sha=Sha256::new();let mut f=fs::File::open(&p).map_err(|e|e.to_string())?;let mut buf=[0u8;65536];loop{let n=f.read(&mut buf).map_err(|e|e.to_string())?;if n==0{break;}sha.update(&buf[..n]);}
         let hash=format!("{:x}",sha.finalize());let assets=m["assets"].as_array_mut().ok_or("Invalid image manifest")?;assets.retain(|a|a["path"]!=old);assets.push(json!({"path":p,"sha256":hash}));
-        m["model"]=json!(p);m["name"]=json!(p.file_stem().unwrap_or_default().to_string_lossy());m["model_source"]=json!("Owner-imported local checkpoint; compatibility verified at generation time");
+        if let Some(field)=field {
+            if !m["components"].is_object(){m["components"]=json!({});}m["components"][field]=json!(p);
+            if field=="control_net"{m["components"]["control_kind"]=json!(if component.as_deref()==Some("control-canny"){ "canny" }else{"pose"});}
+        }else{m["model"]=json!(p);m["name"]=json!(p.file_stem().unwrap_or_default().to_string_lossy());m["model_source"]=json!("Owner-imported local checkpoint; compatibility verified at generation time");}
         let manifest=root.join(".runtime/image-import-manifest.json");fs::write(&manifest,serde_json::to_vec(&m).map_err(|e|e.to_string())?).map_err(|e|e.to_string())?;
         cli(&root,&["configure-images",manifest.to_str().ok_or("Invalid manifest path")?])
     }).await.map_err(|e|e.to_string());state.busy.store(false,Ordering::SeqCst);result?

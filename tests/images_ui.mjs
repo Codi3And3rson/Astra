@@ -12,12 +12,14 @@ await page.exposeFunction('testIPC',async(name,args)=>{calls.push({name,args});i
 await page.addInitScript(()=>{window.__TAURI__={core:{invoke:(n,a)=>window.testIPC(n,a)}};});
 try{
  await page.goto('http://127.0.0.1:'+server.address().port);await page.locator('nav [data-view="images"]').click();await page.locator('.image-hero img').waitFor();
+ checks.push({name:'missing conditioners stay unavailable',passed:await page.locator('[data-image-setting="conditioning"] option[value="composition"]').evaluate(e=>e.disabled)&&await page.locator('[data-image-setting="conditioning"] option[value="style"]').evaluate(e=>e.disabled)});
  await page.evaluate(axe);const audit=await page.evaluate(async()=>await axe.run(document,{runOnly:{type:'tag',values:['wcag2a','wcag2aa','wcag21aa']}}));checks.push({name:'Images accessibility',violations:audit.violations.map(x=>({id:x.id,nodes:x.nodes.map(n=>n.target)}))});
  await page.locator('[data-action="image-compare"]').click();checks.push({name:'before and after',passed:await page.locator('.image-comparison img').count()===2});await page.keyboard.press('Escape');
  await page.locator('[data-action="image-mask"]').click();await page.locator('[data-mask-use]').click();checks.push({name:'empty mask guarded',passed:await page.locator('[data-mask-status]').innerText()==='Paint an area or import a mask first.'});
  await page.evaluate(axe);const maskAudit=await page.evaluate(async()=>await axe.run(document,{runOnly:{type:'tag',values:['wcag2a','wcag2aa','wcag21aa']}}));checks.push({name:'mask editor accessibility',violations:maskAudit.violations.map(x=>({id:x.id,nodes:x.nodes.map(n=>n.target)}))});
  await page.keyboard.press('Escape');
- await page.locator('#image-prompt').fill('Make it a watercolor');await page.locator('[data-action="image-generate"]').click();await page.waitForFunction(()=>document.querySelector('.image-hero img')?.alt==='Make it a watercolor');
+ await page.locator('[data-image-setting="influence"]').evaluate(e=>{e.value='0.4';e.dispatchEvent(new Event('input',{bubbles:true}));});await page.locator('#image-prompt').fill('Make it a watercolor');await page.locator('[data-action="image-generate"]').click();await page.waitForFunction(()=>document.querySelector('.image-hero img')?.alt==='Make it a watercolor');
+ checks.push({name:'reference influence is numeric',passed:calls.some(x=>x.args?.request?.operation==='generate'&&x.args.request.influence===0.4)});
  checks.push({name:'edit retains reference',passed:calls.some(x=>x.args?.request?.operation==='generate'&&x.args.request.reference==='image-test')});
  const downloadPromise=page.waitForEvent('download');await page.locator('[data-action="image-export"]').click();const download=await downloadPromise;checks.push({name:'PNG export',passed:download.suggestedFilename()==='image-2.png'});
  await page.screenshot({path:'evidence/images-workspace.png',fullPage:true});

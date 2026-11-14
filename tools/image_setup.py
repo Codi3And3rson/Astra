@@ -13,6 +13,12 @@ TAG='master-1094-3bad892'
 MODEL_COMMIT='228d79cb20811466f5c5710aa91f05dabd0b8a14'
 MODEL='DreamShaper_8_pruned.safetensors'
 MODEL_SHA='879db523c30d3b9017143d56705015e15a2cb5628762c11d086fed9538abd7fd'
+COMPONENTS={
+ 'control-canny.safetensors':('lllyasviel/control_v11p_sd15_canny','115a470d547982438f70198e353a921996e2e819','diffusion_pytorch_model.fp16.safetensors','9ed3a7f834aca0d2b26f9c7f186b3ee29465de1d13e152459e8c9cbb25a0c0bc'),
+ 'control-pose.safetensors':('lllyasviel/control_v11p_sd15_openpose','9ae9f970358db89e211b87c915f9535c6686d5ba','diffusion_pytorch_model.fp16.safetensors','b25b1125e870275550b2a7de289056cb3c236c01c293bd5ba883657b1c006e3e'),
+ 'ip-adapter.safetensors':('h94/IP-Adapter','018e402774aeeddd60609b4ecdb7e298259dc729','models/ip-adapter_sd15.safetensors','289b45f16d043d0bf542e45831f971dcdaabe18b656f11e86d9dfba7e9ee3369'),
+ 'clip-vision.safetensors':('h94/IP-Adapter','018e402774aeeddd60609b4ecdb7e298259dc729','models/image_encoder/model.safetensors','6ca9667da1ca9e0b0f75e46bb030f7e011f44f86cbfb8d5a36590fcd7507b030'),
+}
 
 def sha(path):
     with Path(path).open('rb') as f:return hashlib.file_digest(f,'sha256').hexdigest()
@@ -47,11 +53,27 @@ def download(assets):
     (assets/'provenance.json').write_text(json.dumps(dict(backend_tag=TAG,archive_sha256=sha(target),publisher_digest=expected,model_sha256=MODEL_SHA),indent=2))
     return manifest(assets)
 
+def components(assets):
+    assets=assets.resolve();folder=assets/'components';folder.mkdir(parents=True,exist_ok=True);provenance=[]
+    for name,(repo,revision,file,expected) in COMPONENTS.items():
+        path=folder/name;url=f'https://huggingface.co/{repo}/resolve/{revision}/{file}'
+        if not path.exists():
+            print('Downloading '+name,flush=True);partial=path.with_suffix('.partial');urllib.request.urlretrieve(url,partial)
+            if sha(partial)!=expected:raise ValueError('Component checksum mismatch: '+name)
+            partial.replace(path)
+        if sha(path)!=expected:raise ValueError('Component checksum mismatch: '+name)
+        provenance.append(dict(name=name,source=url,sha256=expected))
+    (folder/'provenance.json').write_text(json.dumps(provenance,indent=2),encoding='utf-8')
+    value=manifest(assets)
+    value['components']=dict(control_net=str(folder/'control-canny.safetensors'),control_kind='canny',ip_adapter=str(folder/'ip-adapter.safetensors'),clip_vision=str(folder/'clip-vision.safetensors'))
+    for path in (folder/'control-canny.safetensors',folder/'ip-adapter.safetensors',folder/'clip-vision.safetensors'):value['assets'].append(dict(path=str(path),sha256=sha(path)))
+    return value
+
 if __name__=='__main__':
     parser=argparse.ArgumentParser(__doc__)
-    parser.add_argument('action',choices=['download','manifest'])
+    parser.add_argument('action',choices=['download','manifest','components'])
     parser.add_argument('--assets',type=Path,default=Path.home()/'AstraLocal/image-validation/assets')
     parser.add_argument('--model',type=Path)
     args=parser.parse_args()
-    value=download(args.assets) if args.action=='download' else manifest(args.assets,args.model)
-    path=args.assets/'image-model.json';path.write_text(json.dumps(value,indent=2),encoding='utf-8');print(path)
+    value=download(args.assets) if args.action=='download' else components(args.assets) if args.action=='components' else manifest(args.assets,args.model)
+    path=args.assets/('image-components.json' if args.action=='components' else 'image-model.json');path.write_text(json.dumps(value,indent=2),encoding='utf-8');print(path)
