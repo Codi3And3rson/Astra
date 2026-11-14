@@ -167,7 +167,7 @@ fn generate(rt:&Runtime,q:Value,parent:Option<u32>)->Result<Value>{
         if large{
             args[0]=if flux{"--diffusion-model"}else{"-m"}.into();
             for (flag,value) in [("--sampling-method",if flux{"euler"}else{"euler_a"}),("--cfg-scale",if flux{"1"}else{"7"})]{let i=args.iter().position(|x|x==flag).unwrap();args[i+1]=value.into();}
-            let i=args.iter().position(|x|x=="--backend").unwrap();args[i+1]=if device=="cpu"{"cpu".into()}else{"diffusion=vulkan0,te=cpu,vae=cpu".into()};
+            let i=args.iter().position(|x|x=="--backend").unwrap();args[i+1]=if device=="cpu"{"cpu".into()}else{"diffusion=vulkan0,te=cpu,vae=vulkan0".into()};
             args.extend(["--mmap".into(),"--offload-to-cpu".into(),"--max-vram".into(),"3".into()]);
             if flux{for role in ["clip_l","t5xxl","vae"]{args.extend([format!("--{role}"),text(components,role)?.into()]);}args.extend(["--guidance".into(),if kind=="flux-dev"{"3.5"}else{"0"}.into()]);}
         }

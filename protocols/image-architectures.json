@@ -1,0 +1,44 @@
+{
+  "schnell.gguf": {
+    "repo": "leejet/FLUX.1-schnell-gguf",
+    "revision": "c7f665ddaf9f197ff493f41fc211f5480f5f19ac",
+    "filename": "flux1-schnell-q4_k.gguf",
+    "sha256": "619697cc4c2bf587416aa1afa98d474a44c80eb4e3a3f64ea8f99ab0ed9adb7a",
+    "size": 6884606880
+  },
+  "dev-Q4_K_M.gguf": {
+    "repo": "Eviation/flux-imatrix",
+    "revision": "a7949c89530479925f89a684a1a3fa0778f7ecdb",
+    "filename": "experimental-from-f16-caesar/flux1-dev-Q4_K_M.gguf",
+    "sha256": "e13d2173639a3ffec46ac0c4775d461b97315da3817e9f2e25a63e762b57ce36",
+    "size": 6690110784
+  },
+  "t5-Q4_K_M.gguf": {
+    "repo": "city96/t5-v1_1-xxl-encoder-gguf",
+    "revision": "005a6ea51a7d0b84d677b3e633bb52a8c85a83d9",
+    "filename": "t5-v1_1-xxl-encoder-Q4_K_M.gguf",
+    "sha256": "6be2b0b7e2de7cf2919340c88cb802a103a997ce46c53131cec91958c1db1af4",
+    "size": 2896123072
+  },
+  "clip_l.safetensors": {
+    "repo": "comfyanonymous/flux_text_encoders",
+    "revision": "6af2a98e3f615bdfa612fbd85da93d1ed5f69ef5",
+    "filename": "clip_l.safetensors",
+    "sha256": "660c6f5b1abae9dc498ac2d21e1347d2abdb0cf6c0c0c8576cd796491d9a6cdd",
+    "size": 246144152
+  },
+  "ae.safetensors": {
+    "repo": "Comfy-Org/Lumina_Image_2.0_Repackaged",
+    "revision": "5b072540ef86570fecb8249c505f23d5bdeb88cd",
+    "filename": "split_files/vae/ae.safetensors",
+    "sha256": "afc8e28272cd15db3919bacdb6918ce9c1ed22e96cb12c4d5ed0fba823529e38",
+    "size": 335304388
+  },
+  "sdxl.safetensors": {
+    "repo": "stabilityai/stable-diffusion-xl-base-1.0",
+    "revision": "462165984030d82259a11f4367a4eed129e94a7b",
+    "filename": "sd_xl_base_1.0.safetensors",
+    "sha256": "31e35c80fc4829d14f90153f4c74cd59c90b779f6afe05a74cd6120b893f7e5b",
+    "size": 6938078334
+  }
+}

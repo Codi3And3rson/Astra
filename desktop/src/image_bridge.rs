@@ -29,7 +29,11 @@ pub async fn import_image_model(path:String,component:Option<String>,state:tauri
         let header=inspect(&p)?;let image_kind=if field.is_none(){Some(if p.extension().is_some_and(|e|e=="gguf"){flux_kind(&header)?}else{checkpoint_kind(&header)?})}else{None};
         if let Some(role @ ("clip_l"|"t5xxl"|"vae"))=field{crate::image_architecture::component(&header,role)?;if !m["image_kind"].as_str().unwrap_or("").starts_with("flux-"){return Err("Import a FLUX model before its components".into());}}
         if matches!(field,Some("control_net"|"ip_adapter"|"clip_vision")) && !matches!(m["image_kind"].as_str(),None|Some("sd15"|"sd15-inpaint")){return Err("These reference components require SD 1.5; the active model is unchanged".into());}
-        if let Some(kind)=image_kind{if m["image_kind"].as_str().unwrap_or("sd15")!=kind{m.as_object_mut().unwrap().remove("components");}}
+        if let Some(kind)=image_kind{let previous=m["image_kind"].as_str().unwrap_or("sd15");if previous!=kind&&!(previous.starts_with("flux-")&&kind.starts_with("flux-")){
+            let paths:Vec<Value>=m["components"].as_object().map(|o|o.iter().filter(|(k,_)|k.as_str()!="control_kind").map(|(_,v)|v.clone()).collect()).unwrap_or_default();
+            if let Some(assets)=m["assets"].as_array_mut(){assets.retain(|a|!paths.contains(&a["path"]));}
+            m.as_object_mut().unwrap().remove("components");
+        }}
         if field==Some("control_net")&&(!header["input_blocks.0.0.weight"].is_object()||!header["zero_convs.0.0.weight"].is_object()){
             return Err("Choose a stable-diffusion.cpp compatible SD 1.5 ControlNet checkpoint. This file has a different layout; your current component is unchanged.".into());
         }

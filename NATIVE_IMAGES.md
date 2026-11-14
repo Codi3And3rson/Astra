@@ -2,12 +2,16 @@
 
 Status: core workflow device-verified. See `NATIVE_IMAGES_ACCEPTANCE.md` for the exact packages, measurements, evidence and limitations. Promotion remains a separate explicit operation.
 The installed Astra, selected release and daily ledger are unchanged.
+SDXL and GGUF FLUX extension details and device evidence are in
+[NATIVE_IMAGE_ARCHITECTURES.md](NATIVE_IMAGE_ARCHITECTURES.md).
 
 ## Isolation and storage
 
 Image inference uses stable-diffusion.cpp in a separately verified AppContainer
 with no network capabilities, child-process denial, a kill-on-close job, a
-12 GiB process-memory ceiling and a five-minute deadline per attempt. An automatic
+12 GiB process-memory ceiling and a five-minute deadline per attempt for SD 1.5.
+SDXL/FLUX use separate bounded admission, offloading and deadline policies described
+in the architecture acceptance document. An automatic
 Vulkan failure may cause one CPU attempt; cancellation and timeouts never retry.
 Both attempts retain logs and measurements. Process exit unloads all model state.
 Text and image jobs share the desktop busy gate and broker operation lock.
@@ -46,7 +50,7 @@ setup downloads about 2.2 GB, checks pinned file sizes and SHA-256 hashes, unpac
 only the catalogued engine files and runs the existing isolation verification.
 It never downloads during generation. Cached verified setup also works offline.
 Cancellation removes the incomplete download, and a failed setup leaves the
-active model unchanged. Additional full SD 1.5 safetensors checkpoints are
+active model unchanged. Additional full SD 1.5 / SDXL safetensors and FLUX.1 GGUF models are
 validated before activation; unsupported families and damaged files leave the
 current model unchanged. Inpainting checkpoints require a reference and mask.
 
@@ -70,13 +74,16 @@ python tools/native_acceptance.py launch CANDIDATE
 The acceptance tool creates separate synthetic data and a separate WebView
 profile under `AstraLocal/acceptance/CANDIDATE`. It must never point at daily data.
 Additional compatible full checkpoints may be enrolled with Images → Import
-model after initial backend setup. Their original paths and hashes are retained. The native importer checks the
-safetensors layout, complete-model signature and SD 1.5 input/encoder dimensions
+model after initial backend setup. Their original paths and hashes are retained. The native importer checks bounded
+safetensors/GGUF layouts, complete-model signatures and architecture dimensions
 before activation. Component compatibility is checked by the backend. A manifest
 passing isolation is not a claim that every model architecture is supported.
-DreamShaper 8 is the initial SD 1.5 full checkpoint; split-component, GGUF and other
-model families are outside the native importer. Explicit developer manifests
-retain their prior scope. CPU fallback is also available in Advanced.
+DreamShaper 8 remains the initial SD 1.5 full checkpoint. The architecture-aware
+importer also accepts complete SDXL base checkpoints and FLUX.1 GGUF diffusion
+models with separately pinned CLIP-L, quantized T5 XXL and VAE components.
+Incomplete FLUX imports retain the active model until all required components are
+verified. Previously enrolled models are available in the model selector. CPU
+processing is available in Advanced.
 
 ## Creative behavior
 
