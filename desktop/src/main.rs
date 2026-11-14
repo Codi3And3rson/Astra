@@ -1,4 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+#[path = "../../src/image_architecture.rs"]
+mod image_architecture;
 mod setup;
 mod ui_state;
 mod image_bridge;

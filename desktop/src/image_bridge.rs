@@ -1,34 +1,11 @@
 use super::*;
+use crate::image_architecture::{checkpoint_kind,inspect,flux_kind};
 
-fn checkpoint_header(path:&Path)->Result<Value,String>{
-    use std::io::Read;
-    let mut file=fs::File::open(path).map_err(|e|e.to_string())?;let size=file.metadata().map_err(|e|e.to_string())?.len();
-    if size>8*1024*1024*1024{return Err("This checkpoint exceeds the supported image-model size.".into());}
-    let mut length=[0u8;8];file.read_exact(&mut length).map_err(|_|"This file is not a complete safetensors model.")?;let n=u64::from_le_bytes(length);
-    if !(2..=16*1024*1024).contains(&n)||n+8>size{return Err("This file is not a supported safetensors model.".into());}
-    let mut bytes=vec![0u8;n as usize];file.read_exact(&mut bytes).map_err(|e|e.to_string())?;let header:Value=serde_json::from_slice(&bytes).map_err(|_|"The model header is damaged.")?;
-    let mut ranges=Vec::new();for (name,t) in header.as_object().ok_or("Invalid model header")?{
-        if name=="__metadata__"{continue;}
-        let units=match t["dtype"].as_str(){Some("F32"|"I32"|"U32")=>4,Some("F16"|"BF16"|"I16"|"U16")=>2,Some("I64"|"F64"|"U64")=>8,Some("I8"|"U8"|"BOOL"|"F8_E4M3"|"F8_E5M2")=>1,_=>return Err("The model uses an unsupported tensor format.".into())};
-        let mut count=1u64;for dim in t["shape"].as_array().ok_or("Model tensor shape is missing")?{count=count.checked_mul(dim.as_u64().ok_or("Invalid tensor dimension")?).ok_or("Tensor size overflow")?;}
-        let offsets=t["data_offsets"].as_array().ok_or("Model tensor offsets are missing")?;if offsets.len()!=2{return Err("Invalid model tensor offsets.".into());}
-        let start=offsets[0].as_u64().ok_or("Invalid tensor offset")?;let end=offsets[1].as_u64().ok_or("Invalid tensor offset")?;
-        if end<start||end>size-n-8||count.checked_mul(units)!=Some(end-start){return Err("This model is incomplete or has invalid tensor data.".into());}ranges.push((start,end));
-    }
-    ranges.sort();let mut end=0;for (start,next) in ranges{if start!=end{return Err("Model tensor data overlaps or is incomplete.".into());}end=next;}if end!=size-n-8{return Err("Model tensor data is incomplete.".into());}Ok(header)
-}
-fn checkpoint_kind(header:&Value)->Result<&'static str,String>{
-    let input=&header["model.diffusion_model.input_blocks.0.0.weight"]["shape"];
-    let clip=&header["cond_stage_model.transformer.text_model.embeddings.token_embedding.weight"]["shape"];
-    let vae=&header["first_stage_model.decoder.conv_out.weight"]["shape"];
-    if header.as_object().is_none_or(|o|o.len()<1000)||clip[0].as_u64()!=Some(49408)||clip[1].as_u64()!=Some(768)||input[0].as_u64()!=Some(320)||vae[0].as_u64()!=Some(3){return Err("Choose a full Stable Diffusion 1.5 compatible checkpoint. Split-component, SDXL and other model families are not supported by this importer. Your current model is unchanged.".into());}
-    match input[1].as_u64(){Some(4)=>Ok("sd15"),Some(9)=>Ok("sd15-inpaint"),_=>Err("This checkpoint has an unsupported image input. Your current model is unchanged.".into())}
-}
 
 #[tauri::command]
 pub fn pick_image_model(window:tauri::WebviewWindow)->Result<Option<String>,String>{
     use windows_sys::Win32::UI::Controls::Dialogs::*;
-    let mut buffer=vec![0u16;32768];let filter:Vec<u16>="Image model\0*.safetensors\0\0".encode_utf16().collect();
+    let mut buffer=vec![0u16;32768];let filter:Vec<u16>="Image model\0*.safetensors;*.gguf\0\0".encode_utf16().collect();
     let mut d:OPENFILENAMEW=unsafe{std::mem::zeroed()};d.lStructSize=std::mem::size_of::<OPENFILENAMEW>() as u32;
     d.hwndOwner=window.hwnd().map_err(|e|e.to_string())?.0 as _;d.lpstrFile=buffer.as_mut_ptr();d.nMaxFile=buffer.len() as u32;d.lpstrFilter=filter.as_ptr();
     d.Flags=OFN_FILEMUSTEXIST|OFN_PATHMUSTEXIST|OFN_NOCHANGEDIR|OFN_DONTADDTORECENT;
@@ -42,12 +19,17 @@ pub async fn import_image_model(path:String,component:Option<String>,state:tauri
     let root=state.root.clone();
     let result=tauri::async_runtime::spawn_blocking(move||{
         use std::io::Read;
-        let p=PathBuf::from(path);if !p.is_absolute()||!p.extension().is_some_and(|x|x=="safetensors"){return Err("Choose a compatible safetensors image checkpoint.".into());}
+        let p=PathBuf::from(path);if !p.is_absolute()||!p.extension().is_some_and(|x|x=="safetensors"||x=="gguf"){return Err("Choose a safetensors or GGUF image model.".into());}
         let db=rusqlite::Connection::open_with_flags(root.join(".runtime/state.sqlite"),rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).map_err(|e|e.to_string())?;
         let raw:String=db.query_row("SELECT value FROM meta WHERE key='local_image_model'",[],|r|r.get(0)).map_err(|_|"Set up DreamShaper 8 in Images before importing another model.")?;
         let mut m:Value=serde_json::from_str(&raw).map_err(|e|e.to_string())?;
-        let field=match component.as_deref(){None=>None,Some("control-canny"|"control-pose")=>Some("control_net"),Some("ip-adapter")=>Some("ip_adapter"),Some("clip-vision")=>Some("clip_vision"),_=>return Err("Unsupported image component".into())};
-        let header=checkpoint_header(&p)?;let image_kind=if field.is_none(){Some(checkpoint_kind(&header)?)}else{None};
+        let field=match component.as_deref(){None=>None,Some("control-canny"|"control-pose")=>Some("control_net"),Some("ip-adapter")=>Some("ip_adapter"),Some("clip-vision")=>Some("clip_vision"),Some("clip_l"|"t5xxl"|"vae")=>component.as_deref(),_=>return Err("Unsupported image component".into())};
+        let pending=root.join(".runtime/image-pending-manifest.json");
+        if matches!(field,Some("clip_l"|"t5xxl"|"vae")) && pending.is_file(){m=serde_json::from_slice(&fs::read(&pending).map_err(|e|e.to_string())?).map_err(|e|e.to_string())?;}
+        let header=inspect(&p)?;let image_kind=if field.is_none(){Some(if p.extension().is_some_and(|e|e=="gguf"){flux_kind(&header)?}else{checkpoint_kind(&header)?})}else{None};
+        if let Some(role @ ("clip_l"|"t5xxl"|"vae"))=field{crate::image_architecture::component(&header,role)?;if !m["image_kind"].as_str().unwrap_or("").starts_with("flux-"){return Err("Import a FLUX model before its components".into());}}
+        if matches!(field,Some("control_net"|"ip_adapter"|"clip_vision")) && !matches!(m["image_kind"].as_str(),None|Some("sd15"|"sd15-inpaint")){return Err("These reference components require SD 1.5; the active model is unchanged".into());}
+        if let Some(kind)=image_kind{if m["image_kind"].as_str().unwrap_or("sd15")!=kind{m.as_object_mut().unwrap().remove("components");}}
         if field==Some("control_net")&&(!header["input_blocks.0.0.weight"].is_object()||!header["zero_convs.0.0.weight"].is_object()){
             return Err("Choose a stable-diffusion.cpp compatible SD 1.5 ControlNet checkpoint. This file has a different layout; your current component is unchanged.".into());
         }
@@ -56,9 +38,13 @@ pub async fn import_image_model(path:String,component:Option<String>,state:tauri
         if let Some(field)=field {
             if !m["components"].is_object(){m["components"]=json!({});}m["components"][field]=json!(p);
             if field=="control_net"{m["components"]["control_kind"]=json!(if component.as_deref()==Some("control-canny"){ "canny" }else{"pose"});}
-        }else{m["model"]=json!(p);m["name"]=json!(p.file_stem().unwrap_or_default().to_string_lossy());m["image_kind"]=json!(image_kind);m["model_source"]=json!("Owner-imported SD 1.5 compatible local checkpoint");}
+        }else{m["model"]=json!(p);m["name"]=json!(p.file_stem().unwrap_or_default().to_string_lossy());m["image_kind"]=json!(image_kind);m["model_source"]=json!("Owner-imported architecture-validated local checkpoint");}
+        if m["image_kind"].as_str().unwrap_or("").starts_with("flux-") {
+            let missing:Vec<_>=["clip_l","t5xxl","vae"].into_iter().filter(|k|!m["components"][*k].is_string()).collect();
+            if !missing.is_empty(){fs::write(&pending,serde_json::to_vec(&m).map_err(|e|e.to_string())?).map_err(|e|e.to_string())?;return Ok(json!({"pending":true,"missing":missing,"name":m["name"]}));}
+        }
         let manifest=root.join(".runtime/image-import-manifest.json");fs::write(&manifest,serde_json::to_vec(&m).map_err(|e|e.to_string())?).map_err(|e|e.to_string())?;
-        cli(&root,&["configure-images",manifest.to_str().ok_or("Invalid manifest path")?])
+        let result=cli(&root,&["configure-images",manifest.to_str().ok_or("Invalid manifest path")?]);if result.is_ok()&&pending.exists(){let _=fs::remove_file(pending);}result
     }).await.map_err(|e|e.to_string());state.busy.store(false,Ordering::SeqCst);result?
 }
 

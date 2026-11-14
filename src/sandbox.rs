@@ -307,9 +307,19 @@ pub fn run_controlled_at(
     error_output: Option<&File>, seconds: u32, memory: usize,
     cancelled: &mut dyn FnMut() -> bool, directory: &Path,
 ) -> Result<Outcome> {
+    ensure!(seconds > 0 && seconds <= 300, "invalid deadline");
+    run_bounded_at(name,binary,args,output,error_output,seconds,memory,cancelled,directory)
+}
+
+// Image architecture policy is enforced by the owner image broker, never prompt data.
+pub(crate) fn run_image_controlled(name:&str,binary:&Path,args:&[String],output:&File,error_output:Option<&File>,seconds:u32,memory:usize,cancelled:&mut dyn FnMut()->bool)->Result<Outcome>{
+    ensure!(seconds>0&&seconds<=1800&&memory<=20usize*1024*1024*1024,"invalid image resource limit");
+    run_bounded_at(name,binary,args,output,error_output,seconds,memory,cancelled,Path::new("C:\\Windows\\System32"))
+}
+
+fn run_bounded_at(name:&str,binary:&Path,args:&[String],output:&File,error_output:Option<&File>,seconds:u32,memory:usize,cancelled:&mut dyn FnMut()->bool,directory:&Path)->Result<Outcome>{
     let started = std::time::Instant::now();
     ensure!(!in_container()?, "worker cannot launch brokered workers");
-    ensure!(seconds > 0 && seconds <= 300, "invalid deadline");
     let sid = sid(name, false)?;
 
     unsafe {

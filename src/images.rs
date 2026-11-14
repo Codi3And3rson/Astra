@@ -95,12 +95,16 @@ fn generate(rt:&Runtime,q:Value,parent:Option<u32>)->Result<Value>{
     ensure!(!words.contains("outpaint")&&!words.contains("upscale this")&&!words.contains("upscale the")&&!words.starts_with("upscale "),"Outpainting and image upscaling are not yet available");
     let _lock=operation_lock(&rt.root)?;
     let cancel=cancellation::Cancellation::new(&rt.root,id,parent)?;cancel.check()?;
-    let (_,cfg,m)=config(rt)?;let _assets=model::verified_files(&m)?;
+    let (_,cfg,m)=config(rt)?;let _assets=model::verified_files_controlled(&m,&||cancel.check())?;
+    let kind=cfg["image_kind"].as_str().unwrap_or("sd15");let flux=kind.starts_with("flux-");let large=flux||kind=="sdxl";
+    let deadline=if large{1800}else{300};let memory_limit=if large{20usize}else{12}*1024*1024*1024;
     ensure!(!home(rt).join(format!("{id}.json")).exists(),"Image job already exists");
     let aspect=q["aspect"].as_str().unwrap_or("auto");
     let aspect=if aspect=="auto"{if ["landscape","panorama","widescreen","horizontal","wide image"].iter().any(|s|words.contains(s)){"landscape"}else if ["portrait","vertical","tall image"].iter().any(|s|words.contains(s)){"portrait"}else{"square"}}else{aspect};
     let (w,h)=match aspect{"square"=>(512,512),"landscape"=>(640,384),"portrait"=>(384,640),_=>bail!("Unsupported aspect ratio")};
     let steps=match q["quality"].as_str().unwrap_or("balanced"){"draft"=>12,"balanced"=>20,"high"=>30,_=>bail!("Unsupported quality")};
+    let steps=if kind=="flux-schnell"{match q["quality"].as_str().unwrap_or("balanced"){"draft"=>2,_=>4}}else{steps};
+    let (w,h)=if large{match aspect{"square"=>(768,768),"landscape"=>(1024,640),_=>(640,1024)}}else{(w,h)};
     let style=match q["style"].as_str().unwrap_or("auto"){"auto"=>"","photo"=>", detailed photograph, natural lighting","illustration"=>", detailed illustration, harmonious colors","game"=>", game concept art, clear silhouette, plain background",_=>bail!("Unsupported style")};
     let influence=if q["influence"].is_null(){
         match q["conditioning"].as_str().unwrap_or("image"){
@@ -129,7 +133,7 @@ fn generate(rt:&Runtime,q:Value,parent:Option<u32>)->Result<Value>{
     // Deterministic context retention. SD1.5 does not reason about edit instructions.
     use windows_sys::Win32::System::SystemInformation::{GlobalMemoryStatusEx,MEMORYSTATUSEX};
     let mut mem:MEMORYSTATUSEX=unsafe{std::mem::zeroed()};mem.dwLength=std::mem::size_of::<MEMORYSTATUSEX>() as u32;
-    ensure!(unsafe{GlobalMemoryStatusEx(&mut mem)}!=0&&mem.ullAvailPhys>=8*1024*1024*1024,"Image creation needs 8 GiB available RAM. Close other applications and retry.");
+    ensure!(unsafe{GlobalMemoryStatusEx(&mut mem)}!=0&&mem.ullAvailPhys>=(if large{14}else{8})*1024*1024*1024,"Insufficient available RAM: this model needs {} GiB. Close other applications and retry.",if large{14}else{8});
     let planned=match model::image_prompt(rt,id,instruction,context,&cancel){Ok(p)=>p,Err(e)=>{
         save(rt,id,&json!({"id":id,"instruction":instruction,"parent":reference,"request":q,"created":now(),"status":if cancel.cancelled(){"cancelled"}else{"failed"},"error":e.to_string(),"total_elapsed_ms":started.elapsed().as_millis()}))?;return Err(e);
     }};
@@ -151,7 +155,15 @@ fn generate(rt:&Runtime,q:Value,parent:Option<u32>)->Result<Value>{
     let run=(||->Result<Value>{
         let device=match q["backend"].as_str().unwrap_or("auto"){"auto"|"vulkan"=>"vulkan0","cpu"=>"cpu",_=>bail!("Unsupported backend")};
         let args=vec!["-m".into(),model_path.into(),"-p".into(),prompt.clone(),"-n".into(),"blurry, low quality, watermark".into(),"-W".into(),w.to_string(),"-H".into(),h.to_string(),"--steps".into(),steps.to_string(),"--seed".into(),seed.to_string(),"--sampling-method".into(),"euler_a".into(),"--cfg-scale".into(),"7".into(),"--threads".into(),"8".into(),"--vae-tiling".into(),"--backend".into(),device.into(),"-o".into(),output_path.to_string_lossy().into_owned()];
-        let mut args=args;if let Some(p)=&init {
+        let mut args=args;
+        if large{
+            args[0]=if flux{"--diffusion-model"}else{"-m"}.into();
+            for (flag,value) in [("--sampling-method",if flux{"euler"}else{"euler_a"}),("--cfg-scale",if flux{"1"}else{"7"})]{let i=args.iter().position(|x|x==flag).unwrap();args[i+1]=value.into();}
+            let i=args.iter().position(|x|x=="--backend").unwrap();args[i+1]=if device=="cpu"{"cpu".into()}else{"diffusion=vulkan0,te=cpu,vae=cpu".into()};
+            args.extend(["--mmap".into(),"--offload-to-cpu".into(),"--max-vram".into(),"3".into()]);
+            if flux{for role in ["clip_l","t5xxl","vae"]{args.extend([format!("--{role}"),text(components,role)?.into()]);}args.extend(["--guidance".into(),if kind=="flux-dev"{"3.5"}else{"0"}.into()]);}
+        }
+        if let Some(p)=&init {
             match conditioning {
                 "image"=>args.extend(["--init-img".into(),p.to_string_lossy().into_owned(),"--strength".into(),(1.0-influence).to_string()]),
                 "composition"|"pose"=>args.extend(["--control-net".into(),text(components,"control_net")?.into(),"--control-image".into(),guide.as_ref().unwrap_or(p).to_string_lossy().into_owned(),"--control-strength".into(),influence.to_string()]),
@@ -163,17 +175,20 @@ fn generate(rt:&Runtime,q:Value,parent:Option<u32>)->Result<Value>{
         let log=File::create(home(rt).join(format!("{id}.log")))?;
         cancel.check()?;
         let quota_exceeded=||fs::metadata(&output_path).is_ok_and(|m|m.len()>16*1024*1024)||log.metadata().is_ok_and(|m|m.len()>16*1024*1024);
-        let mut result=sandbox::run_controlled(&name,&backend,&args,&log,Some(&log),300,12*1024*1024*1024,&mut||cancel.cancelled()||quota_exceeded())?;
+        let mut minimum_available=mem.ullAvailPhys;let mut memory_pressure=false;
+        let mut should_stop=||{let mut current:MEMORYSTATUSEX=unsafe{std::mem::zeroed()};current.dwLength=std::mem::size_of::<MEMORYSTATUSEX>() as u32;if unsafe{GlobalMemoryStatusEx(&mut current)}!=0{minimum_available=minimum_available.min(current.ullAvailPhys);memory_pressure|=large&&current.ullAvailPhys<2*1024*1024*1024;}cancel.cancelled()||quota_exceeded()||memory_pressure};
+        let mut result=sandbox::run_image_controlled(&name,&backend,&args,&log,Some(&log),deadline,memory_limit,&mut should_stop)?;
         let mut actual=device;let mut fallback=Value::Null;
-        if result.exit!=0&&!result.timed_out&&!result.cancelled&&!cancel.cancelled()&&q["backend"].as_str().unwrap_or("auto")=="auto" {
+        if result.exit!=0&&!result.timed_out&&!result.cancelled&&!cancel.cancelled()&&!large&&q["backend"].as_str().unwrap_or("auto")=="auto" {
             fallback=json!({"backend":device,"exit":result.exit,"elapsed_ms":result.elapsed_ms,"peak_process_memory_bytes":result.peak_process_memory_bytes});
             let i=args.iter().position(|s|s=="--backend").context("backend argument")?;args[i+1]="cpu".into();actual="cpu";
-            result=sandbox::run_controlled(&name,&backend,&args,&log,Some(&log),300,12*1024*1024*1024,&mut||cancel.cancelled()||quota_exceeded())?;
+            result=sandbox::run_image_controlled(&name,&backend,&args,&log,Some(&log),deadline,memory_limit,&mut should_stop)?;
         }
-        let receipt=json!({"elapsed_ms":result.elapsed_ms,"cpu_ms":result.cpu_ms,"peak_process_memory_bytes":result.peak_process_memory_bytes,"exit":result.exit,"timed_out":result.timed_out,"cancelled":result.cancelled,"backend":actual,"fallback_from":fallback,"memory_limit_bytes":12u64*1024*1024*1024});
+        drop(should_stop);
+        let receipt=json!({"elapsed_ms":result.elapsed_ms,"cpu_ms":result.cpu_ms,"peak_process_memory_bytes":result.peak_process_memory_bytes,"exit":result.exit,"timed_out":result.timed_out,"cancelled":result.cancelled,"backend":actual,"fallback_from":fallback,"memory_limit_bytes":memory_limit,"deadline_seconds":deadline,"architecture":kind,"offload":large,"minimum_system_available_bytes":minimum_available,"system_total_bytes":mem.ullTotalPhys,"memory_pressure":memory_pressure});
         r["measurement"]=receipt.clone();
         ensure!(!quota_exceeded(),"Image backend exceeded the output/log size limit");
-        ensure!(!result.cancelled,"Image creation cancelled");ensure!(!result.timed_out,"Image creation exceeded the five minute limit; try draft quality");
+        ensure!(!memory_pressure,"Image creation stopped to preserve system memory. Close other applications and retry.");ensure!(!result.cancelled,"Image creation cancelled");ensure!(!result.timed_out,"Image creation exceeded this model's time limit; try draft quality");
         ensure!(result.exit==0,"Image backend failed; inspect the job log or select CPU");
         crate::image_pixels::validate(&output_path,w,h)?;
         if let (Some(original),Some(mask))=(&init,&mask){

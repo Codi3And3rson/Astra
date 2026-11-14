@@ -250,7 +250,7 @@ def build():
             broker(release, root, 'cleanup-profiles', log=log)
     files = {name: digest(release / name) for name in EXES}
     evidence = {'commit': commit, 'files': files, 'schema': fingerprint,
-                'image_manifest_version': 3,
+                'image_manifest_version': 4,
                 'regressions': list(REGRESSIONS), 'frontend_tests': list(FRONTEND_TESTS),
                 'release_pair_smoke': 'passed', 'log_sha256': digest(log),
                 'limits': ['bounded Windows fixtures; prior physical device/model/native UI acceptance remains historical']}
@@ -303,7 +303,7 @@ def transition(identifier):
             value = json.loads(image[0])
             verification = read(target / 'verification.json')
             supported = verification.get('image_manifest_version', 1 if 'images' in verification.get('regressions', []) else 0)
-            required = 3 if value.get('image_kind') else 2 if value.get('components') is not None else 1
+            required = 4 if value.get('image_kind') in ('sdxl', 'flux-dev', 'flux-schnell') else 3 if value.get('image_kind') else 2 if value.get('components') is not None else 1
             if supported >= required:
                 manifest = root / 'managed-image-model.json'
                 atomic(manifest, value)

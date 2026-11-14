@@ -1,3 +1,4 @@
+mod image_architecture;
 mod desktop_records;
 mod model;
 mod images;

@@ -32,6 +32,12 @@ pub struct Manifest {
 #[serde(deny_unknown_fields)]
 struct ImageComponents {
     #[serde(default,skip_serializing_if="Option::is_none")]
+    clip_l:Option<PathBuf>,
+    #[serde(default,skip_serializing_if="Option::is_none")]
+    t5xxl:Option<PathBuf>,
+    #[serde(default,skip_serializing_if="Option::is_none")]
+    vae:Option<PathBuf>,
+    #[serde(default,skip_serializing_if="Option::is_none")]
     control_net:Option<PathBuf>,
     #[serde(default,skip_serializing_if="Option::is_none")]
     control_kind:Option<String>,
@@ -88,12 +94,12 @@ fn read_config(rt: &Runtime) -> Result<Manifest> {
 pub(crate) fn verified_files(m: &Manifest) -> Result<Vec<File>> {
     verified_files_controlled(m, &|| Ok(()))
 }
-fn verified_files_controlled(m: &Manifest, check: &dyn Fn() -> Result<()>) -> Result<Vec<File>> {
+pub(crate) fn verified_files_controlled(m: &Manifest, check: &dyn Fn() -> Result<()>) -> Result<Vec<File>> {
     if let Some(p)=&m.profile {p.validate()?;}
-    ensure!(m.image_kind.as_deref().is_none_or(|s|s=="sd15"||s=="sd15-inpaint"),"Unsupported image model family");
+    ensure!(m.image_kind.as_deref().is_none_or(|s|matches!(s,"sd15"|"sd15-inpaint"|"sdxl"|"flux-schnell"|"flux-dev")),"Unsupported image model family");
     if let Some(c)=&m.components {
         ensure!(c.control_kind.as_deref().is_none_or(|s|s=="canny"||s=="pose"),"Unsupported ControlNet role");
-        for path in [&c.control_net,&c.ip_adapter,&c.clip_vision].into_iter().flatten(){ensure!(m.assets.iter().any(|a|&a.path==path),"Image component is not hash-pinned");}
+        for path in [&c.control_net,&c.ip_adapter,&c.clip_vision,&c.clip_l,&c.t5xxl,&c.vae].into_iter().flatten(){ensure!(m.assets.iter().any(|a|&a.path==path),"Image component is not hash-pinned");}
     }
     ensure!(
         m.version == 1 && !m.name.is_empty() && m.name.len() <= 128,
@@ -105,6 +111,9 @@ fn verified_files_controlled(m: &Manifest, check: &dyn Fn() -> Result<()>) -> Re
             && m.assets.iter().any(|a| a.path == m.model),
         "manifest must pin backend and model"
     );
+    let flux=m.image_kind.as_deref().is_some_and(|s|s.starts_with("flux-"));
+    if flux{let c=m.components.as_ref().context("FLUX requires CLIP-L, T5 and VAE components")?;ensure!(c.clip_l.is_some()&&c.t5xxl.is_some()&&c.vae.is_some(),"FLUX requires CLIP-L, T5 and VAE components");}
+    if let Some(c)=&m.components{if matches!(m.image_kind.as_deref(),Some("sdxl"|"flux-dev"|"flux-schnell")){ensure!(c.control_net.is_none()&&c.ip_adapter.is_none()&&c.clip_vision.is_none(),"SD 1.5 reference adapters cannot be used with this architecture");}}
     let mut held = Vec::new();
     for a in &m.assets {
         ensure!(a.path.is_absolute(), "asset path must be absolute");
@@ -136,6 +145,12 @@ fn verified_files_controlled(m: &Manifest, check: &dyn Fn() -> Result<()>) -> Re
             a.path.display()
         );
         held.push(f);
+    }
+    if let Some(kind)=m.image_kind.as_deref(){
+        let h=crate::image_architecture::inspect(&m.model).map_err(anyhow::Error::msg)?;
+        let detected=if flux{crate::image_architecture::flux_kind(&h)}else{crate::image_architecture::checkpoint_kind(&h)}.map_err(anyhow::Error::msg)?;
+        ensure!(detected==kind,"Image architecture does not match its manifest");
+        if flux{let c=m.components.as_ref().unwrap();for (role,path) in [("clip_l",&c.clip_l),("t5xxl",&c.t5xxl),("vae",&c.vae)]{let header=crate::image_architecture::inspect(path.as_ref().unwrap()).map_err(anyhow::Error::msg)?;crate::image_architecture::component(&header,role).map_err(anyhow::Error::msg)?;}}
     }
     Ok(held)
 }
