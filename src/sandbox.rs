@@ -268,6 +268,7 @@ pub struct Outcome {
     pub elapsed_ms: u128,
     pub peak_process_memory_bytes: usize,
     pub cancelled: bool,
+    pub cpu_ms: u64,
 }
 
 pub fn run(
@@ -468,12 +469,16 @@ pub fn run_controlled_at(
             ),
             "job memory accounting",
         )?;
+        let mut creation:FILETIME=zeroed();let mut end:FILETIME=zeroed();let mut kernel:FILETIME=zeroed();let mut user:FILETIME=zeroed();
+        check(GetProcessTimes(process_handle.0,&mut creation,&mut end,&mut kernel,&mut user),"process CPU accounting")?;
+        let ticks=|t:FILETIME|((t.dwHighDateTime as u64)<<32)|t.dwLowDateTime as u64;
         Ok(Outcome {
             exit,
             timed_out,
             elapsed_ms: started.elapsed().as_millis(),
             peak_process_memory_bytes: limits.PeakProcessMemoryUsed,
             cancelled: was_cancelled,
+            cpu_ms:(ticks(kernel)+ticks(user))/10000,
         })
     }
 }

@@ -76,7 +76,7 @@ fn generate(rt:&Runtime,q:Value,parent:Option<u32>)->Result<Value>{
     // Deterministic context retention. SD1.5 does not reason about edit instructions.
     let prompt=if context.is_empty(){format!("{instruction}{style}")}else{format!("{instruction}{style}, {context}")};
     ensure!(prompt.len()<=6144,"Visual context is full; start a new image from a reference");
-    let seed=q["seed"].as_i64().unwrap_or((now() as u64%2147483647) as i64);ensure!((0..=2147483647).contains(&seed),"Invalid seed");
+    let seed=q["seed"].as_i64().unwrap_or((std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_nanos()%2147483647) as i64);ensure!((0..=2147483647).contains(&seed),"Invalid seed");
     use windows_sys::Win32::System::SystemInformation::{GlobalMemoryStatusEx,MEMORYSTATUSEX};
     let mut mem:MEMORYSTATUSEX=unsafe{std::mem::zeroed()};mem.dwLength=std::mem::size_of::<MEMORYSTATUSEX>() as u32;
     ensure!(unsafe{GlobalMemoryStatusEx(&mut mem)}!=0&&mem.ullAvailPhys>=8*1024*1024*1024,"Image creation needs 8 GiB available RAM. Close other applications and retry.");
@@ -92,8 +92,14 @@ fn generate(rt:&Runtime,q:Value,parent:Option<u32>)->Result<Value>{
         let mut args=args;if let Some(p)=&init{args.extend(["--init-img".into(),p.to_string_lossy().into_owned(),"--strength".into(),(1.0-influence).to_string()]);}
         let log=File::create(home(rt).join(format!("{id}.log")))?;
         cancel.check()?;
-        let result=sandbox::run_controlled(&name,&backend,&args,&log,Some(&log),300,12*1024*1024*1024,&mut||cancel.cancelled())?;
-        let receipt=json!({"elapsed_ms":result.elapsed_ms,"peak_process_memory_bytes":result.peak_process_memory_bytes,"exit":result.exit,"timed_out":result.timed_out,"cancelled":result.cancelled,"backend":device,"memory_limit_bytes":12u64*1024*1024*1024});
+        let mut result=sandbox::run_controlled(&name,&backend,&args,&log,Some(&log),300,12*1024*1024*1024,&mut||cancel.cancelled())?;
+        let mut actual=device;let mut fallback=Value::Null;
+        if result.exit!=0&&!result.timed_out&&!result.cancelled&&!cancel.cancelled()&&q["backend"].as_str().unwrap_or("auto")=="auto" {
+            fallback=json!({"backend":device,"exit":result.exit,"elapsed_ms":result.elapsed_ms,"peak_process_memory_bytes":result.peak_process_memory_bytes});
+            let i=args.iter().position(|s|s=="--backend").context("backend argument")?;args[i+1]="cpu".into();actual="cpu";
+            result=sandbox::run_controlled(&name,&backend,&args,&log,Some(&log),300,12*1024*1024*1024,&mut||cancel.cancelled())?;
+        }
+        let receipt=json!({"elapsed_ms":result.elapsed_ms,"cpu_ms":result.cpu_ms,"peak_process_memory_bytes":result.peak_process_memory_bytes,"exit":result.exit,"timed_out":result.timed_out,"cancelled":result.cancelled,"backend":actual,"fallback_from":fallback,"memory_limit_bytes":12u64*1024*1024*1024});
         r["measurement"]=receipt.clone();
         ensure!(!result.cancelled,"Image creation cancelled");ensure!(!result.timed_out,"Image creation exceeded the five minute limit; try draft quality");
         ensure!(result.exit==0,"Image backend failed; inspect the job log or select CPU");
