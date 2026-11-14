@@ -36,10 +36,17 @@ fn hash_file(path:&Path)->Result<String,String>{
     loop{let n=file.read(&mut buffer).map_err(|e|e.to_string())?;if n==0{break;}hash.update(&buffer[..n]);}
     Ok(format!("{:x}",hash.finalize()))
 }
+fn pinned_model(hash:&str)->Result<(&'static str,&'static str),String>{
+    match hash {
+        "423f10b6ec2d99c3378143d7cd3b80eb4887b3ed92103103ac59173b404f4f7c" => Ok(("Huihui-Qwen3.5-4B-abliterated-Q4_K_M","https://huggingface.co/mradermacher/Huihui-Qwen3.5-4B-abliterated-GGUF/tree/9d3aebb998fcf084086a3d1c60c31035fcfbf8e1")),
+        "03b74727a860a56338e042c4420bb3f04b2fec5734175f4cb9fa853daf52b7e8" => Ok(("Qwen3.5-9B-Q4_K_M","https://huggingface.co/unsloth/Qwen3.5-9B-GGUF/tree/3885219b6810b007914f3a7950a8d1b469d598a5")),
+        _ => Err("Model checksum does not match a supported pinned release: Huihui Qwen3.5-4B Abliterated Q4_K_M or Unsloth Qwen3.5-9B Q4_K_M. The current model is unchanged.".into()),
+    }
+}
 pub fn select_model(root:&Path,path:&Path)->Result<Value,String>{
-    if !path.is_absolute() || !path.is_file(){return Err("Select an existing Qwen3.5-9B-Q4_K_M.gguf file.".into());}
-    const HASH:&str="03b74727a860a56338e042c4420bb3f04b2fec5734175f4cb9fa853daf52b7e8";
-    if hash_file(path)?!=HASH{return Err("Model checksum does not match the verified Unsloth Qwen3.5-9B Q4_K_M release. The current model is unchanged.".into());}
+    if !path.is_absolute() || !path.is_file(){return Err("Select an existing supported Q4_K_M GGUF file.".into());}
+    let hash=hash_file(path)?;
+    let (name,source)=pinned_model(&hash)?;
     let backend=if managed_root().is_some(){root.join("assets/backend")}else if installed(){std::env::current_exe().unwrap().parent().unwrap().join("backend")}else{root.join("vendor/llama-b12110")};
     let exe=backend.join("llama-completion.exe");
     // Build manifest from the installer-pinned backend catalog, never trust locally recomputed hashes.
@@ -49,9 +56,9 @@ pub fn select_model(root:&Path,path:&Path)->Result<Value,String>{
         let file=backend.join(a["name"].as_str().ok_or("Invalid backend file")?);
         assets.push(json!({"path":file,"sha256":a["sha256"]}));
     }
-    assets.push(json!({"path":path,"sha256":HASH}));
-    let manifest=json!({"version":1,"name":"Qwen3.5-9B-Q4_K_M","backend":exe,"model":path,"assets":assets,
-        "model_source":"https://huggingface.co/unsloth/Qwen3.5-9B-GGUF/tree/3885219b6810b007914f3a7950a8d1b469d598a5",
+    assets.push(json!({"path":path,"sha256":hash}));
+    let manifest=json!({"version":1,"name":name,"backend":exe,"model":path,"assets":assets,
+        "model_source":source,
         "backend_source":"https://github.com/ggml-org/llama.cpp/releases/tag/b12110",
         "profile":{"context":8192,"threads":8,"max_tokens":256,"gpu_layers":0,"memory_mib":12288,"deadline_seconds":300,"qwen35":true}});
     let manifest_path=root.join(".runtime/candidate-manifest.json");
@@ -76,6 +83,14 @@ pub fn select_model(root:&Path,path:&Path)->Result<Value,String>{
 pub fn installed_root(local_app_data:PathBuf)->PathBuf { local_app_data.join("Astra Usability Preview 3") }
 #[cfg(test)] mod preview_tests {
  use super::*;
+ #[test] fn model_enrollment_requires_known_content_hash() {
+  let huihui=pinned_model("423f10b6ec2d99c3378143d7cd3b80eb4887b3ed92103103ac59173b404f4f7c").unwrap();
+  assert_eq!(huihui.0,"Huihui-Qwen3.5-4B-abliterated-Q4_K_M");
+  assert!(huihui.1.contains("9d3aebb998fcf084086a3d1c60c31035fcfbf8e1"));
+  assert_eq!(pinned_model("03b74727a860a56338e042c4420bb3f04b2fec5734175f4cb9fa853daf52b7e8").unwrap().0,"Qwen3.5-9B-Q4_K_M");
+  assert!(pinned_model(&"0".repeat(64)).is_err());
+  assert!(pinned_model("Huihui-Qwen3.5-4B-abliterated.Q4_K_M.gguf").is_err());
+ }
  #[test] fn installed_data_is_separate_from_production() {
   let base=PathBuf::from(r"C:\Users\test\AppData\Local");
   assert_eq!(installed_root(base.clone()),base.join("Astra Usability Preview 3"));
