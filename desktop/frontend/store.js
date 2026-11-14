@@ -7,4 +7,4 @@ export function applyPrefs(){document.documentElement.dataset.sidebar=prefs.side
 export const state={view:'tools',data:null,error:'',busy:false,started:0,selected:null,draft:'',attachment:null,query:'',toolFilter:'All',memoryQuery:'',demo:false,search:'',loading:true};
 export async function invoke(command,args={}){if(!window.__TAURI__?.core?.invoke)throw new Error('Open the Adaptive desktop application to connect to the runtime.');return window.__TAURI__.core.invoke(command,args);}
 
-export function removeSession(id){delete sessions[id];localStorage.setItem('astra.usability.v3.sessions',JSON.stringify(sessions));}
+export function removeSession(id){if(!Object.hasOwn(sessions,id))return;delete sessions[id];localStorage.setItem('astra.usability.v3.sessions',JSON.stringify(sessions));}

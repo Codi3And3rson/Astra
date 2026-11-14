@@ -66,7 +66,7 @@ pub fn manage(rt:&mut Runtime,request:Value)->Result<Value>{
             }
             if ["preview-data","delete-data"].contains(&op){
                 match output_owner(&tx,&rt.root,id){
-                    Ok(owner)=>preview.push(json!({"id":id,"ordinary_record":row,"eligible_files":[{"relative_path":format!("outputs/{}.txt",owner.digest),"content_sha256":owner.content_sha256}],"eligible_data":["ordinary task entry","saved note knowledge entry","ordinary history referencing this task"],"retained":["protected proposal, execution receipt and AEGIS events","all unrelated files, model assets and project data"],"preview_digest":hash(serde_json::to_vec(&owner)?)})),
+                    Ok(owner)=>preview.push(json!({"id":id,"ordinary_record":row,"eligible_files":[{"path":rt.root.join("outputs").join(format!("{}.txt",owner.digest)),"content_sha256":owner.content_sha256}],"eligible_data":{"ordinary_task_id":id,"saved_note_task_id":id,"ordinary_history_ids":c.history.iter().filter(|(_,r)|r["task"]==id.as_str()).map(|(key,_)|key.clone()).collect::<Vec<_>>()},"retained":["protected proposal, execution receipt and AEGIS events","all unrelated files, model assets and project data"],"preview_digest":hash(serde_json::to_vec(&owner)?)})),
                     Err(error)=>{let reason=error.to_string();preview.push(json!({"id":id,"ordinary_record":row,"eligible_files":[],"retained":retained(),"reason":reason}));refused.push(json!({"id":id,"reason":reason}));}
                 }
             }
