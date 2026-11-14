@@ -1,0 +1,60 @@
+import {invoke} from './store.js';
+import {esc} from './components.js';
+let data={items:[],ready:false},loaded=false,loading=false,busy=false,selected='',reference='',message='',draft='',mode=false;
+let settings={aspect:'square',quality:'balanced',style:'auto',influence:0.65,backend:'auto',count:'1'};
+let redraw=()=>{},notify=()=>{};const previews=new Map();
+export function installImages(render,toast){redraw=render;notify=toast;}
+const selectedImage=()=>data.items.find(x=>x.id===selected&&!x.deleted);
+const request=q=>invoke('image_request',{request:q});
+async function preview(id){if(previews.has(id))return;const r=await request({operation:'read',id});let binary='';for(const x of r.bytes)binary+=String.fromCharCode(x);previews.set(id,'data:image/png;base64,'+btoa(binary));}
+async function load(){if(loading)return;loading=true;try{data=await request({operation:'list'});loaded=true;if(!selected)selected=[...data.items].reverse().find(x=>x.status==='complete'&&!x.deleted)?.id||'';for(const item of data.items.filter(x=>!x.deleted&&['complete','reference'].includes(x.status)).slice(-40))await preview(item.id);}catch(e){message=String(e);}finally{loading=false;redraw();}}
+export const wantsImage=p=>mode||/\b(create|generate|draw|paint|make)\b[\s\S]*\b(image|picture|illustration|photo|artwork|portrait|icon)\b/i.test(p);
+export async function sendImage(prompt){mode=true;draft=prompt;await generate();}
+export function imageConversation(){const item=selectedImage();return `<section class="image-conversation" aria-label="Conversation image creation"><button class="secondary" data-action="image-mode" aria-pressed="${mode}">${mode?'Image creation on':'Create images'}</button>${item?`<button class="image-mini" data-action="image-open" data-id="${esc(item.id)}"><img src="${previews.get(item.id)||''}" alt="${esc(item.instruction)}"><span>${esc(item.instruction)}</span></button>`:''}<span class="quiet-note">${mode?'Describe an image or ask for a change.':'Offline image creation'}</span></section>`;}
+function select(label,key,options){return `<label>${label}<select data-image-setting="${key}">${options.map(([v,l])=>`<option value="${v}" ${String(settings[key])===v?'selected':''}>${l}</option>`).join('')}</select></label>`;}
+export function imagesWorkspace(){
+ if(!loaded&&!loading)queueMicrotask(load);
+ const item=selectedImage(),parent=data.items.find(x=>x.id===item?.parent),items=data.items.filter(x=>!x.deleted).slice().reverse();
+ return `<section class="page images-page"><div class="section-head"><div><p class="eyebrow">LOCAL CREATIVE STUDIO</p><h1>Images</h1><p>Describe an idea. Keep creating from the result.</p></div><button class="secondary" data-action="image-new">New image</button></div>
+ ${!data.ready?'<div class="notice" role="status">Image model setup is required. This preview cannot generate until a compatible local model and its isolated backend are verified.</div>':''}
+ <div class="image-layout"><div><div class="image-stage" tabindex="0" aria-label="Image preview and reference drop area">${item&&previews.has(item.id)?`<button class="image-hero" data-action="image-open" data-id="${esc(item.id)}"><img src="${previews.get(item.id)}" alt="${esc(item.instruction)}"></button>`:'<div class="image-empty"><h2>Start with an idea</h2><p>A misty forest. A tiny space explorer. Something entirely yours.</p><p>Drop reference images here, or paste an image.</p></div>'}</div>
+ ${item?`<div class="image-actions">${['edit','variation','regenerate','compare','export','copy','delete'].map(a=>`<button class="secondary" data-action="image-${a}" ${a==='compare'&&!parent?'disabled':''}>${{edit:'Edit with Astra',variation:'Variation',regenerate:'Regenerate',compare:'Compare',export:'Save PNG',copy:'Copy image',delete:'Delete'}[a]}</button>`).join('')}</div><p class="quiet-note">${esc(item.instruction)} · ${item.width} × ${item.height}${item.measurement?' · '+(item.measurement.elapsed_ms/1000).toFixed(1)+'s · '+esc(item.measurement.backend):''}</p>`:''}
+ <div class="panel image-composer"><label for="image-prompt">${reference?'Describe the change':'What would you like to create?'}</label><textarea id="image-prompt" placeholder="Describe your image…" ${busy?'disabled':''}>${esc(draft)}</textarea><div class="image-actions"><button class="secondary" data-action="image-attach">Add references</button>${reference?`<span>Using ${esc(reference)}</span><button class="text-button" data-action="image-clear-reference">Remove reference</button>`:''}<button class="primary" data-action="image-generate" ${busy||!data.ready?'disabled':''}>${busy?'Creating…':'Create image'}</button>${busy?'<button class="secondary" data-action="image-cancel">Cancel</button>':''}</div><p id="image-status" role="status" aria-live="polite">${esc(message)}</p>${busy?'<progress aria-label="Image generation in progress"></progress>':''}<input type="file" id="image-files" accept="image/png,image/jpeg,image/webp" multiple hidden></div>
+ <h2>Your library</h2><div class="image-library">${items.map(x=>`<button class="image-tile ${x.id===selected?'selected':''}" data-action="image-select" data-id="${esc(x.id)}">${previews.has(x.id)?`<img src="${previews.get(x.id)}" alt="">`:'<span>'+esc(x.status)+'</span>'}<span>${esc(x.instruction)}</span>${['failed','cancelled','started'].includes(x.status)?`<small>${esc(x.error||'Interrupted or running job; no automatic retry')}</small>`:''}</button>`).join('')||'<p>Your images and references will appear here.</p>'}</div></div>
+ <aside class="panel image-settings"><h2>Make it yours</h2>${select('Style','style',[['auto','Automatic'],['photo','Photograph'],['illustration','Illustration'],['game','Game concept']])}${select('Aspect ratio','aspect',[['square','Square'],['landscape','Landscape'],['portrait','Portrait']])}${select('Quality','quality',[['draft','Draft'],['balanced','Balanced'],['high','High']])}${select('Number of images','count',[['1','1'],['2','2'],['4','4']])}<label>Reference influence <output>${Math.round(settings.influence*100)}%</output><input type="range" min="0.1" max="0.9" step="0.05" data-image-setting="influence" value="${settings.influence}"></label><p class="quiet-note">Higher influence preserves more of the reference. Select one reference for DreamShaper 8; multiple uploads are retained in the library.</p><details><summary>Advanced settings</summary>${select('Processing','backend',[['auto','AMD Vulkan'],['cpu','CPU fallback']])}<p>SD 1.5 · 512px square · Euler ancestral · guidance 7 · 12 / 20 / 30 steps. Each job releases its model when finished.</p></details><details><summary>Additional creative tools</summary><p>Not available in this release: transparent backgrounds, selective masking, pose/style conditioning, background removal, upscaling, outpainting and consistent character references. Compatible local components and device verification are required.</p></details></aside></div></section>`;
+}
+async function generate(base){
+ if(busy)return;const instruction=(base?.instruction||draft).trim();if(!instruction)return;
+ busy=true;message='Validating and loading the local image model…';redraw();let timer=setInterval(async()=>{try{const r=await invoke('image_progress');if(r.active){const el=document.getElementById('image-status');if(el)el.textContent=(r.log||'Loading image model…').slice(-350);}}catch{}},1500);
+ try{for(let i=0;i<Number(settings.count);i++){const result=await request({operation:'generate',...settings,instruction,reference,...base});selected=result.id;reference=result.id;message='Image saved. Describe a change to continue.';await load();}draft='';}catch(e){message=String(e);notify(message,true);await load();}finally{clearInterval(timer);busy=false;redraw();}
+}
+async function upload(files){for(const file of [...files].slice(0,8)){
+ if(!['image/png','image/jpeg','image/webp'].includes(file.type)||file.size>16*1024*1024)throw Error('Choose PNG, JPEG or WebP images under 16 MiB.');
+ const bitmap=await createImageBitmap(file);if(bitmap.width>4096||bitmap.height>4096){bitmap.close();throw Error('Reference dimensions must be at most 4096 pixels.');}
+ const canvas=document.createElement('canvas');canvas.width=bitmap.width;canvas.height=bitmap.height;canvas.getContext('2d').drawImage(bitmap,0,0);bitmap.close();
+ const blob=await new Promise(r=>canvas.toBlob(r,'image/png'));const r=await invoke('image_upload',{bytes:[...new Uint8Array(await blob.arrayBuffer())],original:[...new Uint8Array(await file.arrayBuffer())]});reference=r.id;selected=r.id;
+ }mode=true;message='Reference saved. Describe what to create from it.';await load();}
+function viewer(item,comparison=false){const parent=data.items.find(x=>x.id===item.parent);const d=document.createElement('dialog');d.className='image-viewer';d.setAttribute('aria-label',comparison?'Before and after comparison':'Full screen image');d.innerHTML=`<button class="secondary" data-image-close>Close</button><div class="${comparison?'image-comparison':''}">${comparison&&parent?`<figure><img src="${previews.get(parent.id)}" alt="Before"><figcaption>Before</figcaption></figure>`:''}<figure><img src="${previews.get(item.id)}" alt="${esc(item.instruction)}"><figcaption>${comparison?'After':esc(item.instruction)}</figcaption></figure></div>`;document.body.append(d);d.querySelector('[data-image-close]').onclick=()=>d.close();d.onclose=()=>d.remove();d.showModal();}
+document.addEventListener('click',async e=>{const el=e.target.closest('[data-action]');const a=el?.dataset.action;if(!a?.startsWith('image-'))return;try{
+ const item=selectedImage();
+ if(a==='image-mode'){mode=!mode;redraw();}
+ if(a==='image-new'){selected='';reference='';draft='';redraw();}
+ if(a==='image-select'){selected=el.dataset.id;const r=selectedImage();if(['complete','reference'].includes(r?.status))reference=selected;redraw();}
+ if(a==='image-open'){const r=data.items.find(x=>x.id===el.dataset.id);if(r&&previews.has(r.id))viewer(r);}
+ if(a==='image-attach')document.getElementById('image-files')?.click();
+ if(a==='image-clear-reference'){reference='';redraw();}
+ if(a==='image-generate')await generate();
+ if(a==='image-cancel')await invoke('cancel_inference');
+ if(a==='image-edit'&&item){reference=item.id;draft='';redraw();document.getElementById('image-prompt')?.focus();}
+ if(a==='image-variation'&&item){reference=item.id;await generate({instruction:item.instruction});}
+ if(a==='image-regenerate'&&item){reference=item.parent||'';await generate({instruction:item.instruction});}
+ if(a==='image-compare'&&item)viewer(item,true);
+ if(a==='image-export'&&item){const link=document.createElement('a');link.href=previews.get(item.id);link.download=item.id+'.png';link.click();}
+ if(a==='image-copy'&&item){const blob=await(await fetch(previews.get(item.id))).blob();await navigator.clipboard.write([new ClipboardItem({'image/png':blob})]);notify('Image copied.');}
+ if(a==='image-delete'&&item){if(!confirm('Remove this image from your library? Original files remain for version history.'))return;await request({operation:'delete',id:item.id});previews.delete(item.id);if(reference===item.id)reference='';selected='';await load();}
+ }catch(e){notify(String(e),true);}});
+document.addEventListener('input',e=>{if(e.target.id==='image-prompt')draft=e.target.value;if(e.target.dataset.imageSetting){settings[e.target.dataset.imageSetting]=e.target.value;if(e.target.type==='range')e.target.previousElementSibling.textContent=Math.round(e.target.value*100)+'%';}});
+document.addEventListener('change',e=>{if(e.target.id==='image-files')upload(e.target.files).catch(e=>notify(String(e),true));});
+document.addEventListener('paste',e=>{if(!document.querySelector('.images-page')&&!mode)return;const files=[...(e.clipboardData?.items||[])].filter(x=>x.type.startsWith('image/')).map(x=>x.getAsFile());if(files.length){e.preventDefault();upload(files).catch(e=>notify(String(e),true));}});
+document.addEventListener('dragover',e=>{if(e.target.closest('.images-page'))e.preventDefault();});
+document.addEventListener('drop',e=>{if(e.target.closest('.images-page')){e.preventDefault();upload(e.dataTransfer.files).catch(e=>notify(String(e),true));}});

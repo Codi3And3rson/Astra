@@ -1,0 +1,106 @@
+//! Offline image jobs. Owner requests are bounded data, never shell arguments or grants.
+use super::*;
+use serde_json::{Value,json};
+
+fn home(rt:&Runtime)->PathBuf {rt.root.join("images")}
+fn record(rt:&Runtime,id:&str)->Result<Value>{id_ok(id)?;Ok(serde_json::from_slice(&fs::read(home(rt).join(format!("{id}.json")))?)?)}
+fn save(rt:&Runtime,id:&str,value:&Value)->Result<()> {
+    id_ok(id)?;let dir=home(rt);fs::create_dir_all(&dir)?;
+    let tmp=dir.join(format!("{id}.pending"));let mut file=File::create(&tmp)?;
+    use std::io::Write;file.write_all(&serde_json::to_vec_pretty(value)?)?;file.sync_all()?;drop(file);
+    fs::rename(tmp,dir.join(format!("{id}.json")))?;Ok(())
+}
+fn asset(rt:&Runtime,id:&str)->Result<PathBuf>{
+    let r=record(rt,id)?;ensure!(r["status"]=="complete" || r["status"]=="reference","image is not ready");
+    let p=home(rt).join(format!("{id}.png"));let _held=sandbox::lock_tree(&p)?;
+    ensure!(hash(fs::read(&p)?)==r["sha256"].as_str().unwrap_or(""),"image integrity mismatch");Ok(p)
+}
+fn config(rt:&Runtime)->Result<(String,Value,model::Manifest)>{
+    model::gate(rt)?;
+    let raw:String=rt.db.query_row("SELECT value FROM meta WHERE key='local_image_model'",[],|r|r.get(0)).context("Set up a local image model first")?;
+    let verified:String=rt.db.query_row("SELECT value FROM meta WHERE key='image_isolation_verified'",[],|r|r.get(0))?;
+    ensure!(verified==hash(format!("{}:{raw}",rt.boundary_digest()?)),"Image model isolation must be verified for the current release");
+    Ok((raw.clone(),serde_json::from_str(&raw)?,serde_json::from_str(&raw)?))
+}
+fn text<'a>(v:&'a Value,k:&str)->Result<&'a str>{v[k].as_str().context(format!("missing {k}"))}
+
+pub fn manage(rt:&Runtime,q:Value,parent:Option<u32>)->Result<Value>{
+    fs::create_dir_all(home(rt))?;
+    match text(&q,"operation")? {
+        "list"=>{
+            let mut items=Vec::new();for file in fs::read_dir(home(rt))? {let p=file?.path();if p.extension().is_some_and(|x|x=="json"){items.push(serde_json::from_slice::<Value>(&fs::read(p)?)?);}}
+            items.sort_by_key(|x|x["created"].as_i64().unwrap_or(0));
+            let ready=config(rt).is_ok();
+            Ok(json!({"items":items,"ready":ready,"features":{"txt2img":ready,"img2img":ready,"multiple_conditioning":false,"inpainting":false,"transparent":false,"upscale":false,"outpaint":false,"pose":false,"character":false}}))
+        },
+        "import"=>{
+            let _lock=operation_lock(&rt.root)?;
+            // Only the dedicated desktop inbox is importable through this endpoint.
+            let name=text(&q,"inbox")?;id_ok(name)?;
+            let p=rt.root.join("image-inbox").join(name);let _held=sandbox::lock_tree(&p)?;
+            ensure!(fs::metadata(&p)?.len()<=16*1024*1024,"Reference exceeds 16 MiB");let bytes=fs::read(&p)?;
+            ensure!(bytes.starts_with(b"\x89PNG\r\n\x1a\n"),"References must be normalized PNG images");
+            ensure!(bytes.len()>=24,"Invalid PNG");let w=u32::from_be_bytes(bytes[16..20].try_into()?);let h=u32::from_be_bytes(bytes[20..24].try_into()?);
+            ensure!(w>0&&h>0&&w<=4096&&h<=4096,"Reference dimensions exceed 4096 pixels");
+            let id=format!("ref-{}",&hash(&bytes)[..32]);let dest=home(rt).join(format!("{id}.png"));
+            if !dest.exists(){fs::write(&dest,&bytes)?;save(rt,&id,&json!({"id":id,"status":"reference","created":now(),"sha256":hash(&bytes),"instruction":"Reference image","width":w,"height":h}))?;}
+            Ok(record(rt,&id)?)
+        },
+        "read"=>{let id=text(&q,"id")?;let p=asset(rt,id)?;let bytes=fs::read(p)?;ensure!(bytes.len()<=16*1024*1024,"Image exceeds preview limit");Ok(json!({"bytes":bytes}))},
+        "delete"=>{
+            let _lock=operation_lock(&rt.root)?;let id=text(&q,"id")?;let mut r=record(rt,id)?;
+            // Soft delete preserves provenance and originals for surviving child versions.
+            r["deleted"]=json!(true);save(rt,id,&r)?;Ok(json!({"deleted":true}))
+        },
+        "generate"=>generate(rt,q,parent),
+        _=>bail!("Unsupported image operation")
+    }
+}
+
+fn generate(rt:&Runtime,q:Value,parent:Option<u32>)->Result<Value>{
+    let id=text(&q,"id")?;id_ok(id)?;
+    let instruction=text(&q,"instruction")?.trim();
+    ensure!(!instruction.is_empty()&&instruction.len()<=2048&&!instruction.contains('\0'),"Describe the image within 2048 bytes");
+    let _lock=operation_lock(&rt.root)?;
+    let cancel=cancellation::Cancellation::new(&rt.root,id,parent)?;cancel.check()?;
+    let (_,cfg,m)=config(rt)?;let _assets=model::verified_files(&m)?;
+    ensure!(!home(rt).join(format!("{id}.json")).exists(),"Image job already exists");
+    let (w,h)=match q["aspect"].as_str().unwrap_or("square"){"square"=>(512,512),"landscape"=>(640,384),"portrait"=>(384,640),_=>bail!("Unsupported aspect ratio")};
+    let steps=match q["quality"].as_str().unwrap_or("balanced"){"draft"=>12,"balanced"=>20,"high"=>30,_=>bail!("Unsupported quality")};
+    let style=match q["style"].as_str().unwrap_or("auto"){"auto"=>"","photo"=>", detailed photograph, natural lighting","illustration"=>", detailed illustration, harmonious colors","game"=>", game concept art, clear silhouette, plain background",_=>bail!("Unsupported style")};
+    let influence=q["influence"].as_f64().unwrap_or(0.65);ensure!(influence.is_finite()&&(0.1..=0.9).contains(&influence),"Reference influence must be 0.1 to 0.9");
+    let reference=q["reference"].as_str().filter(|s|!s.is_empty());
+    let init=reference.map(|r|asset(rt,r)).transpose()?;
+    let previous=reference.map(|r|record(rt,r)).transpose()?;
+    let context=previous.as_ref().and_then(|r|r["prompt"].as_str()).unwrap_or("");
+    // Deterministic context retention. SD1.5 does not reason about edit instructions.
+    let prompt=if context.is_empty(){format!("{instruction}{style}")}else{format!("{instruction}{style}, {context}")};
+    ensure!(prompt.len()<=6144,"Visual context is full; start a new image from a reference");
+    let seed=q["seed"].as_i64().unwrap_or((now() as u64%2147483647) as i64);ensure!((0..=2147483647).contains(&seed),"Invalid seed");
+    use windows_sys::Win32::System::SystemInformation::{GlobalMemoryStatusEx,MEMORYSTATUSEX};
+    let mut mem:MEMORYSTATUSEX=unsafe{std::mem::zeroed()};mem.dwLength=std::mem::size_of::<MEMORYSTATUSEX>() as u32;
+    ensure!(unsafe{GlobalMemoryStatusEx(&mut mem)}!=0&&mem.ullAvailPhys>=8*1024*1024*1024,"Image creation needs 8 GiB available RAM. Close other applications and retry.");
+    let backend=PathBuf::from(text(&cfg,"backend")?);let model_path=text(&cfg,"model")?;
+    let name=model::profile_name(rt,&m)?;let sid=sandbox::setup(&name,&backend)?;
+    let output_path=home(rt).join(format!("{id}.png"));let _output=OpenOptions::new().write(true).create_new(true).open(&output_path)?;drop(_output);
+    sandbox::grant_image_output(&sid,&output_path)?;
+    if let Some(p)=&init{sandbox::grant_read(&sid,p)?;}
+    let mut r=json!({"id":id,"instruction":instruction,"prompt":prompt,"parent":reference,"created":now(),"status":"started","width":w,"height":h,"steps":steps,"seed":seed,"influence":influence,"request":q,"memory_available_before":mem.ullAvailPhys});save(rt,id,&r)?;
+    let run=(||->Result<Value>{
+        let device=match q["backend"].as_str().unwrap_or("auto"){"auto"|"vulkan"=>"vulkan0","cpu"=>"cpu",_=>bail!("Unsupported backend")};
+        let args=vec!["-m".into(),model_path.into(),"-p".into(),prompt.clone(),"-n".into(),"blurry, low quality, watermark".into(),"-W".into(),w.to_string(),"-H".into(),h.to_string(),"--steps".into(),steps.to_string(),"--seed".into(),seed.to_string(),"--sampling-method".into(),"euler_a".into(),"--cfg-scale".into(),"7".into(),"--threads".into(),"8".into(),"--vae-tiling".into(),"--backend".into(),device.into(),"-o".into(),output_path.to_string_lossy().into_owned()];
+        let mut args=args;if let Some(p)=&init{args.extend(["--init-img".into(),p.to_string_lossy().into_owned(),"--strength".into(),(1.0-influence).to_string()]);}
+        let log=File::create(home(rt).join(format!("{id}.log")))?;
+        cancel.check()?;
+        let result=sandbox::run_controlled(&name,&backend,&args,&log,Some(&log),300,12*1024*1024*1024,&mut||cancel.cancelled())?;
+        let receipt=json!({"elapsed_ms":result.elapsed_ms,"peak_process_memory_bytes":result.peak_process_memory_bytes,"exit":result.exit,"timed_out":result.timed_out,"cancelled":result.cancelled,"backend":device,"memory_limit_bytes":12u64*1024*1024*1024});
+        r["measurement"]=receipt.clone();
+        ensure!(!result.cancelled,"Image creation cancelled");ensure!(!result.timed_out,"Image creation exceeded the five minute limit; try draft quality");
+        ensure!(result.exit==0,"Image backend failed; inspect the job log or select CPU");
+        let bytes=fs::read(&output_path)?;ensure!(bytes.starts_with(b"\x89PNG\r\n\x1a\n")&&bytes.len()>100,"Backend produced no valid PNG image");
+        r["sha256"]=json!(hash(&bytes));Ok(receipt)
+    })();
+    // Revoke the one-file write grant before this image becomes a reusable version.
+    sandbox::grant_read(&sid,&output_path)?;
+    match run {Ok(_)=>{r["status"]=json!("complete");save(rt,id,&r)?;Ok(r)},Err(e)=>{r["status"]=json!(if cancel.cancelled(){"cancelled"}else{"failed"});r["error"]=json!(e.to_string());save(rt,id,&r)?;Err(e)}}
+}

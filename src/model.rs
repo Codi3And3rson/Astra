@@ -38,7 +38,7 @@ impl Profile {
         Ok(())
     }
 }
-fn profile_name(rt:&Runtime,m:&Manifest)->Result<String>{
+pub(crate) fn profile_name(rt:&Runtime,m:&Manifest)->Result<String>{
     if m.profile.is_none(){return Ok(format!("{}.Model",rt.name()));}
     Ok(format!("{}.Model.{}",rt.name(),&hash(serde_json::to_vec(m)?)[..12]))
 }
@@ -68,7 +68,7 @@ fn read_config(rt: &Runtime) -> Result<Manifest> {
     Ok(serde_json::from_str(&s)?)
 }
 
-fn verified_files(m: &Manifest) -> Result<Vec<File>> {
+pub(crate) fn verified_files(m: &Manifest) -> Result<Vec<File>> {
     verified_files_controlled(m, &|| Ok(()))
 }
 fn verified_files_controlled(m: &Manifest, check: &dyn Fn() -> Result<()>) -> Result<Vec<File>> {
@@ -118,7 +118,7 @@ fn verified_files_controlled(m: &Manifest, check: &dyn Fn() -> Result<()>) -> Re
     Ok(held)
 }
 
-fn gate(rt: &Runtime) -> Result<()> {
+pub(crate) fn gate(rt: &Runtime) -> Result<()> {
     rt.check_binary()?;
     let verified: Option<String> = rt
         .db
@@ -136,6 +136,9 @@ fn gate(rt: &Runtime) -> Result<()> {
 }
 
 pub fn configure(rt: &Runtime, path: &Path) -> Result<()> {
+    configure_named(rt,path,"local_model","model_isolation_verified")
+}
+pub(crate) fn configure_named(rt: &Runtime, path: &Path, key: &str, verification: &str) -> Result<()> {
     gate(rt)?;
     let _operation_lock = operation_lock(&rt.root)?;
     let data = fs::read(path)?;
@@ -143,12 +146,12 @@ pub fn configure(rt: &Runtime, path: &Path) -> Result<()> {
     let m: Manifest = serde_json::from_slice(&data)?;
     let prior: Option<String> = rt
         .db
-        .query_row("SELECT value FROM meta WHERE key='local_model'", [], |r| {
+        .query_row("SELECT value FROM meta WHERE key=?1", [key], |r| {
             r.get(0)
         })
         .optional()?;
     if prior.as_deref()==Some(&serde_json::to_string(&m)?) {
-        rt.db.execute("DELETE FROM meta WHERE key='model_isolation_verified'", [])?;
+        rt.db.execute("DELETE FROM meta WHERE key=?1", [verification])?;
     }
     let _held = verified_files(&m)?;
     rt.db.execute("INSERT OR REPLACE INTO meta(key,value) VALUES(?1,?2)",params![format!("model_history:{}",hash(serde_json::to_vec(&m)?)),serde_json::to_string(&m)?])?;
@@ -209,12 +212,12 @@ pub fn configure(rt: &Runtime, path: &Path) -> Result<()> {
     // Retain exact manifests for revoking only our read grants on uninstall.
     if let Some(old)=prior { tx.execute("INSERT OR REPLACE INTO meta(key,value) VALUES(?1,?2)", params![format!("model_history:{}",hash(&old)),old])?; }
     tx.execute(
-        "INSERT OR REPLACE INTO meta(key,value) VALUES('local_model',?1)",
-        [serde_json::to_string(&m)?],
+        "INSERT OR REPLACE INTO meta(key,value) VALUES(?1,?2)",
+        params![key,serde_json::to_string(&m)?],
     )?;
     tx.execute(
-        "INSERT OR REPLACE INTO meta(key,value) VALUES('model_isolation_verified',?1)",
-        [hash(format!(
+        "INSERT OR REPLACE INTO meta(key,value) VALUES(?1,?2)",
+        params![verification,hash(format!(
             "{}:{}",
             rt.boundary_digest()?,
             serde_json::to_string(&m)?

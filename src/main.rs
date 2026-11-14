@@ -1,5 +1,6 @@
 mod desktop_records;
 mod model;
+mod images;
 mod terminal;
 mod filesystem;
 mod projects;
@@ -577,6 +578,8 @@ fn run() -> Result<()> {
     }
     let mut rt = Runtime::open(&root)?;
     match command {
+        "images" => println!("{}",images::manage(&rt,serde_json::from_str(arg(&args,3)?)?,args.get(4).map(|p|p.parse()).transpose()?)?),
+        "configure-images" => model::configure_named(&rt,Path::new(arg(&args,3)?),"local_image_model","image_isolation_verified")?,
         "desktop-records" => {let request=serde_json::from_str(arg(&args,3)?)?;println!("{}",desktop_records::manage(&mut rt,request)?);}
         "hold-for-update" => {
             let _operation=operation_lock(&root)?;

@@ -137,6 +137,15 @@ pub fn grant_read(sid: &str, path: &Path) -> Result<()> {
     Ok(())
 }
 
+/// Non-inheriting access to one broker-created output file, never a directory.
+pub fn grant_image_output(sid: &str, path: &Path) -> Result<()> {
+    ensure!(path.is_file(), "image output must be pre-created");
+    let result=Command::new("C:\\Windows\\System32\\icacls.exe").arg(path)
+        .arg("/grant:r").arg(format!("*{sid}:(R,W)")).output()?;
+    ensure!(result.status.success(), "image output ACL failed");
+    Ok(())
+}
+
 pub fn remove_profile(name:&str, paths:&[std::path::PathBuf])->Result<()> {
     let s=sid(name,false)?;
     let text=unsafe {
