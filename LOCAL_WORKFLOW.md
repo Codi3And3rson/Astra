@@ -149,3 +149,13 @@ See [NATIVE_ACCEPTANCE.md](NATIVE_ACCEPTANCE.md) for the candidate walkthrough.
 and a separate WebView profile; `launch <candidate>` verifies that exact release.
 No promotion or daily-runtime access is required. Build gates now include the
 finish regression and version-checked offline Playwright/axe accessibility suite.
+
+## Image creation
+
+Images uses a separate hash-pinned model enrollment and stores versions under
+the selected runtime. Initial setup is available in the Images workspace;
+generation remains offline. See `NATIVE_IMAGES.md` for asset and acceptance scope.
+Promotion revalidates compatible image enrollments. Rollback to a release with
+an older image format preserves files/configuration and disables that image
+verification until a compatible release is selected. No daily promotion is
+performed by image-development tests.

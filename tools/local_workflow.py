@@ -250,6 +250,7 @@ def build():
             broker(release, root, 'cleanup-profiles', log=log)
     files = {name: digest(release / name) for name in EXES}
     evidence = {'commit': commit, 'files': files, 'schema': fingerprint,
+                'image_manifest_version': 3,
                 'regressions': list(REGRESSIONS), 'frontend_tests': list(FRONTEND_TESTS),
                 'release_pair_smoke': 'passed', 'log_sha256': digest(log),
                 'limits': ['bounded Windows fixtures; prior physical device/model/native UI acceptance remains historical']}
@@ -296,6 +297,22 @@ def transition(identifier):
             manifest = root / 'managed-model.json'
             atomic(manifest, json.loads(row[0]))
             broker(target, root, 'configure-model', str(manifest), maintenance=True, log=log)
+        with database(root / 'state.sqlite') as db:
+            image = db.execute("SELECT value FROM meta WHERE key='local_image_model'").fetchone()
+        if image:
+            value = json.loads(image[0])
+            verification = read(target / 'verification.json')
+            supported = verification.get('image_manifest_version', 1 if 'images' in verification.get('regressions', []) else 0)
+            required = 3 if value.get('image_kind') else 2 if value.get('components') is not None else 1
+            if supported >= required:
+                manifest = root / 'managed-image-model.json'
+                atomic(manifest, value)
+                broker(target, root, 'configure-images', str(manifest), maintenance=True, log=log)
+            else:
+                # Preserve the exact enrollment/history for a later forward switch.
+                # An older broker must not inherit a newer format's verification.
+                with database(root / 'state.sqlite') as db:
+                    db.execute("DELETE FROM meta WHERE key='image_isolation_verified'")
         # Keep verified source aligned with the version being selected. Refuse dirty edits.
         verified = HOME / 'verified'
         if run(['git', 'status', '--porcelain'], verified).strip():

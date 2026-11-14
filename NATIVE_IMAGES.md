@@ -33,6 +33,11 @@ decoded and normalized in WebView before model use. The original is retained
 separately. The library's Delete action removes an entry from view and preserves
 its underlying files for child-version provenance. It is not a secure erase.
 No database schema change or implicit merge with installed/daily data is made.
+Release transitions reverify compatible image enrollments against the selected
+broker/worker pair. Releases record their image-manifest format. Rolling back
+to a release without the required format preserves the exact enrollment and
+image files but removes image verification; a forward switch revalidates them.
+No old verification record is reused for incompatible image semantics.
 
 ## Initial setup and isolated acceptance
 
