@@ -34,7 +34,7 @@ def execute(suffix, command, timeout=5):
 
 
 call('init')
-assert len(call('capabilities')) == 8
+assert {c['id'] for c in call('capabilities')} == {'intelligence','notes','terminal','projects','routines','research','services','devices','integrations'}
 assert not any(c['available'] for c in call('capabilities'))
 call('check-isolation')
 assert all(c['available'] for c in call('capabilities'))

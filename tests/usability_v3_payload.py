@@ -25,7 +25,7 @@ def call(*args):
  log.append({'args':args,'exit':r.returncode,'stdout':r.stdout,'stderr':r.stderr});assert r.returncode==0,(args,r.stderr)
  return json.loads(r.stdout) if r.stdout else None
 try:
- call('init');call('check-isolation');assert len(call('capabilities'))==8
+ call('init');call('check-isolation');assert {c['id'] for c in call('capabilities')} == {'intelligence','notes','terminal','projects','routines','research','services','devices','integrations'}
  call('propose',ident,'Isolated preview payload preservation check');call('approve',ident);call('run',ident);before=call('status',ident)
  terminal=ident+'terminal';call('tool-propose',terminal,'terminal',json.dumps({'shell':'powershell','directory':'C:\\Windows','timeout_seconds':10,'command':"Write-Output 'PREVIEW-PAYLOAD-OK'"}));call('approve',terminal);result=call('run',terminal);receipt=json.loads(result['receipt']);assert receipt['executor']=='windows-appcontainer' and receipt['exit']==0 and 'PREVIEW-PAYLOAD-OK' in receipt['stdout']
  call('cleanup-profiles');call('init');call('check-isolation');assert call('status',ident)==before

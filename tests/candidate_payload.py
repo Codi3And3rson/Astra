@@ -13,7 +13,7 @@ def call(*args):
  p=subprocess.run([str(EXE),'--root',str(ROOT),*args],capture_output=True,text=True,encoding='utf-8',timeout=40)
  assert p.returncode==0,(args,p.stderr)
  return json.loads(p.stdout) if p.stdout else None
-call('init');call('check-isolation');assert len(call('capabilities'))==8
+call('init');call('check-isolation');assert {c['id'] for c in call('capabilities')} == {'intelligence','notes','terminal','projects','routines','research','services','devices','integrations'}
 call('propose',ID,'Payload lifecycle preserved note');call('approve',ID);call('run',ID)
 before=call('status',ID)
 call('cleanup-profiles');assert call('status',ID)==before
