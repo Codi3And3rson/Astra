@@ -65,6 +65,15 @@ try:
   assert not any(t['proposal']['id']==ident for t in call('status'))
   assert next(m for m in call('conversation-history')['messages'] if m['turn']==ident)['status']=='invalid'
  record('empty and oversized responses retained as invalid without tasks')
+ # Synthetic completed research receipt; no request is sent to the fixture URL.
+ call('tool-propose','synthetic-source','research_fetch',json.dumps({'urls':['https://example.invalid/synthetic']}))
+ with closing(sqlite3.connect(R/'state.sqlite')) as db:
+  db.execute("UPDATE tasks SET state='completed',receipt=? WHERE id='synthetic-source'",(json.dumps({'result':{'url':'https://example.invalid/synthetic','text':'Synthetic quoted evidence','retrieved_at':1700000000}}),));db.commit()
+ call('source-report','source-empty','synthetic-source','VERIFY_SOURCE_EMPTY',ok=False)
+ assert turn('source-empty')['status']=='invalid' and len(rows('source-empty'))==2
+ assert not any(t['proposal']['id']=='source-empty' for t in call('status'))
+ record('source citations cannot mask empty model output as a valid response')
+
  call('infer','whitespace','VERIFY_WHITESPACE')
  assert rows('whitespace')[1][4]=='  Exact first line\nlast line  '
  with closing(sqlite3.connect(R/'conversations.sqlite')) as db:

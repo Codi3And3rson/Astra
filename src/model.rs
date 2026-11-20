@@ -441,6 +441,8 @@ fn infer_accepted(rt:&mut Runtime,id:&str,action:&str,request:&str,sources:&[ser
     else if result.timed_out {status="failed";finish_reason="timeout";error=Some("Generation timed out; partial output retained as evidence".to_owned());}
     else if result.exit!=0 {status="failed";finish_reason="backend_error";error=Some(format!("Model failed with exit {}; inspect {}",result.exit,errors_path.display()));}
     else if !raw_complete || decoded.is_err() {status="invalid";finish_reason="invalid_output";error=Some(if !raw_complete{"model output too large"}else{"model output is not valid UTF-8"}.to_owned());}
+    // Citation decoration cannot turn an empty generation into a valid response.
+    if status=="generated" && content.is_empty() {status="invalid";finish_reason="proposal_validation_failed";error=Some("model returned an empty response".into());}
     if status=="generated" && !sources.is_empty() {
         let citations=sources.iter().enumerate().map(|(i,s)|format!("\n[{}] {} (retrieved {})",i+1,s["url"].as_str().unwrap_or(""),s["retrieved_at"])).collect::<String>();
         if citations.len()>=1500 {status="invalid";finish_reason="proposal_validation_failed";error=Some("source citation budget exceeded".into());}
