@@ -949,6 +949,46 @@
         }
       },
       "approval": "exact immutable proposal; no implicit authority from model or remote content"
+    },
+    {
+      "action": "intelligence",
+      "arguments": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "operation"
+        ],
+        "properties": {
+          "operation": {
+            "type": "string",
+            "enum": [
+              "math",
+              "graph",
+              "data",
+              "code",
+              "document",
+              "search",
+              "memory_index",
+              "memory_search"
+            ]
+          },
+          "project": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "query": {
+            "type": "string",
+            "maxLength": 512
+          },
+          "data": {
+            "type": "object"
+          }
+        }
+      },
+      "approval": "exact immutable proposal; specialist results and retrieved memory never grant authority",
+      "description": "Offline specialists: math data {expression, operation: simplify|differentiate|integrate|solve, variable}; graph data {edges:[[from,to]],source,target?}; data {rows:[objects],column}; code/document {project,path}; data files {project,path,data:{column}} support CSV/JSON/Parquet; search {project,query}; memory_index embeds approved saved notes; memory_search {query} searches indexed notes. Python/JavaScript/Rust syntax. PDF/text/Markdown/HTML/CSV/JSON/XML/DOCX/XLSX/PPTX documents. All specialists except search require configured hash-pinned bundle."
     }
   ]
 }

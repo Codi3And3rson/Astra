@@ -1,3 +1,4 @@
+mod intelligence;
 mod image_architecture;
 mod desktop_records;
 mod model;
@@ -64,7 +65,7 @@ impl Proposal {
         ensure!(self.version == 1, "unsupported schema version");
         id_ok(&self.id)?;
         ensure!(
-            matches!(self.action.as_str(), "create_note" | "create_directory" | "terminal" | "project_register" | "project_revoke" | "project_index" | "project_read" | "project_search" | "project_edit" | "routine_save" | "research_fetch" | "research_search" | "lan_discover" | "endpoint_register" | "endpoint_revoke" | "endpoint_call" | "device_register" | "device_discover" | "device_inspect" | "device_pair" | "device_query" | "device_command" | "device_revoke" | "workflow_plan"),
+            matches!(self.action.as_str(), "intelligence" | "create_note" | "create_directory" | "terminal" | "project_register" | "project_revoke" | "project_index" | "project_read" | "project_search" | "project_edit" | "routine_save" | "research_fetch" | "research_search" | "lan_discover" | "endpoint_register" | "endpoint_revoke" | "endpoint_call" | "device_register" | "device_discover" | "device_inspect" | "device_pair" | "device_query" | "device_command" | "device_revoke" | "workflow_plan"),
             "unsupported action"
         );
         ensure!(
@@ -75,6 +76,7 @@ impl Proposal {
             !self.source.is_empty() && self.source.len() <= 256,
             "source must be 1..256 bytes"
         );
+        if self.action == "intelligence" { intelligence::validate(&self.content)?; }
         if self.action == "terminal" { terminal::Request::parse(&self.content)?; }
         if self.action == "create_directory" { filesystem::Request::parse(&self.content)?; }
         if self.action=="workflow_plan" { workflows::validate(&self.content)?; }
@@ -305,6 +307,7 @@ impl Runtime {
         )?;
         tx.commit()?;
         failpoint("before_effect");
+        if task.proposal.action=="intelligence" { return intelligence::execute(self,&task); }
         if task.proposal.action=="workflow_plan" { return workflows::execute(self,&task); }
         if task.proposal.action.starts_with("device_") { return devices::execute(self,&task); }
         if (task.proposal.action=="lan_discover" || task.proposal.action.starts_with("research_")) || task.proposal.action.starts_with("endpoint_") { return network::execute(self,&task); }
@@ -599,11 +602,14 @@ fn run() -> Result<()> {
             tx.commit()?;
             println!("{}",serde_json::json!({"held":true,"automatic_retry":false,"routines":"paused"}));
         }
+        "configure-intelligence" => println!("{}",intelligence::configure(&rt,Path::new(arg(&args,3)?))?),
+        "intelligence-status" => println!("{}",intelligence::status(&rt)),
         "tool-definitions" => println!("{}",include_str!("../protocols/tools.json")),
         "capabilities" => {
             let recorded: Option<String> = rt.db.query_row("SELECT value FROM meta WHERE key='isolation_verified'", [], |r| r.get(0)).optional()?;
             let available = recorded.as_deref() == Some(rt.boundary_digest()?.as_str());
             println!("{}", serde_json::json!([
+                {"id":"intelligence","status":"partial","available":available,"actions":["intelligence"],"specialists":intelligence::status(&rt),"approval":"exact proposal"},
                 {"id":"notes","status":"implemented","available":available,"actions":["create_note"],"approval":"exact proposal"},
                 {"id":"terminal","status":"partial","available":available,"actions":["terminal"],"shells":["cmd","powershell"],"approval":"exact proposal","limitations":["supported built-ins only; child processes denied"]},
                 {"id":"projects","status":"partial","available":available,"actions":["project_register","project_index","project_read","project_search","project_edit","project_revoke"]},

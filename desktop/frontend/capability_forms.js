@@ -8,6 +8,7 @@ const project=()=>text('project','Project ID');
 const endpoint=()=>text('endpoint','Registered connection ID');
 const device=()=>text('device','Device ID');
 export const forms={
+ intelligence:['Use an offline specialist',[text('operation','Operation: math, graph, data, code, document, search, memory_index or memory_search','math'),project(),text('path','Project file (for code, documents or datasets)'),text('query','Search question'),json('data','Operation arguments',{expression:'x**2',operation:'differentiate',variable:'x'})]],
  terminal:['Run a restricted command',[text('shell','Shell: powershell or cmd','powershell'),area('command','Exact command',"Write-Output 'Hello from Astra'"),text('directory','Approved working directory','C:\\Windows'),number('timeout_seconds','Timeout in seconds',10)]],
  project_register:['Connect a project',[project(),text('path','Absolute project folder')]],
  project_index:['Refresh project index',[project()]],
@@ -31,4 +32,4 @@ export const forms={
  device_command:['Write registered GATT characteristic',[device(),json('value','Approved bytes (0-255)',[1])]],
  device_revoke:['Revoke BLE access',[device(),check('remove','Also remove connection configuration; preserve audit history')]],
 };
-export const capabilityIds={'Restricted terminal':'terminal','Project intelligence':'projects','Durable routines':'routines','Research browser':'research','Local services':'services','Device network':'devices','External integrations':'integrations','Local notes':'notes'};
+export const capabilityIds={'Offline intelligence':'intelligence','Restricted terminal':'terminal','Project intelligence':'projects','Durable routines':'routines','Research browser':'research','Local services':'services','Device network':'devices','External integrations':'integrations','Local notes':'notes'};

@@ -78,3 +78,9 @@ The broker runs separately under the trusted owner account. Workers run in AppCo
 Finite fixtures do not prove universal injection resistance or full OS isolation. AppContainer has its normal platform-accessible resources and per-profile storage. Active owner cancellation, immediate revocation of an already dispatched effect, disk quotas, signing/update governance, broader race/fault coverage, independent owner authentication and general-purpose agent planning remain future work. Revocation blocks new dispatch; it cannot undo completed effects. Recall verifies stored output, not factual truth.
 
 No service, recurring schedule or background agent remains running. Per-user AppContainer profiles and their explicit file-read ACLs persist. Rollback requires stopping the CLI, preserving desired data, and removing those exact profiles/ACLs plus project-generated files as appropriate; deleting folders alone does not remove OS profiles. Profile names and artifact hashes are recorded in the checkpoint evidence. Do not uninstall Rust if other projects use it.
+
+## Offline specialist tools
+
+See [OFFLINE_INTELLIGENCE.md](OFFLINE_INTELLIGENCE.md) for semantic memory, code,
+document, data, graph and symbolic-math operations, preserved resources, setup
+and acceptance limits. Specialists use the existing exact approval flow.
