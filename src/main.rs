@@ -589,7 +589,7 @@ fn run() -> Result<()> {
             let _operation=operation_lock(&root)?;
             println!("{}",serde_json::json!({"conversation":conversation::History::open(&root)?.new_conversation()?}));
         }
-        "conversation-list" => println!("{}",serde_json::to_string(&conversation::History::open(&root)?.list()?)?),
+        "conversation-list" => {conversation::recover_if_idle(&rt)?;println!("{}",serde_json::to_string(&conversation::History::open(&root)?.list()?)?);}
         "conversation-select" => {
             let _operation=operation_lock(&root)?;
             let c=arg(&args,3)?.parse()?;
@@ -597,10 +597,16 @@ fn run() -> Result<()> {
             println!("{}",serde_json::json!({"conversation":c}));
         }
         "conversation-history" => {
+            conversation::recover_if_idle(&rt)?;
             let h=conversation::History::open(&root)?;
             let c=args.get(3).map(|v|v.parse()).transpose()?.unwrap_or(h.current()?);
             let after=args.get(4).map(|v|v.parse()).transpose()?.unwrap_or(0);
-            println!("{}",serde_json::json!({"conversation":c,"messages":if args.get(4).is_some(){h.messages(c,after,500)?}else{h.latest(c)?}}));
+            println!("{}",h.page(c,if args.get(4).is_some(){after}else{i64::MAX},args.get(4).is_some())?);
+        }
+        "conversation-page" => {
+            conversation::recover_if_idle(&rt)?;
+            let h=conversation::History::open(&root)?;
+            println!("{}",h.page(arg(&args,3)?.parse()?,arg(&args,4)?.parse()?,false)?);
         }
         "images" => println!("{}",images::manage(&rt,serde_json::from_str(arg(&args,3)?)?,args.get(4).map(|p|p.parse()).transpose()?)?),
         "configure-images" => model::configure_named(&rt,Path::new(arg(&args,3)?),"local_image_model","image_isolation_verified")?,
@@ -738,7 +744,7 @@ fn run() -> Result<()> {
             "{}",
             serde_json::to_string_pretty(&rt.execute(arg(&args, 3)?)?)?
         ),
-        "recover" => println!("{}", serde_json::to_string_pretty(&rt.recover()?)?),
+        "recover" => {conversation::recover_if_idle(&rt)?;println!("{}", serde_json::to_string_pretty(&rt.recover()?)?);}
         "status" => {
             if let Some(id) = args.get(3) {
                 println!("{}", serde_json::to_string_pretty(&rt.task(id)?)?);

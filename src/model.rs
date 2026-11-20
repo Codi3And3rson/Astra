@@ -302,25 +302,30 @@ pub fn infer_tool(rt:&mut Runtime,id:&str,action:&str,request:&str,parent:Option
 }
 
 fn infer_inner(rt:&mut Runtime,id:&str,action:&str,request:&str,parent:Option<u32>,sources:&[serde_json::Value])->Result<()> {
-    let cancel = crate::cancellation::Cancellation::new(&rt.root, id, parent)?;
-    cancel.check()?;
     id_ok(id)?;
-    ensure!(
-        !request.is_empty() && request.len() <= 4096 && !request.contains('\0'),
-        "instruction must be 1..4096 bytes, no NUL"
-    );
-    ensure!(
-        rt.db
-            .query_row("SELECT id FROM tasks WHERE id=?1", [id], |r| r
-                .get::<_, String>(0))
-            .optional()?
-            .is_none(),
-        "task ID already exists"
-    );
-    let _operation_lock = operation_lock(&rt.root)?;
-    let history=crate::conversation::History::open(&rt.root)?;
-    let conversation=history.current()?;
-    history.append(conversation,id,"user",request,None)?;
+    ensure!(!request.is_empty() && request.len()<=4096 && !request.contains('\0'),"instruction must be 1..4096 bytes, no NUL");
+    let _operation_lock=operation_lock(&rt.root)?;
+    crate::conversation::recover_locked(rt)?;
+    ensure!(rt.db.query_row("SELECT id FROM tasks WHERE id=?1",[id],|r|r.get::<_,String>(0)).optional()?.is_none(),"task ID already exists");
+    let mut history=crate::conversation::History::open(&rt.root)?;
+    let conversation=history.accept(id,action,request)?;
+    let outcome=(||->Result<()> {
+        let cancel=crate::cancellation::Cancellation::new(&rt.root,id,parent)?;
+        cancel.check()?;
+        history.set_status(id,"running",None,"verification_and_generation",None)?;
+        infer_accepted(rt,id,action,request,sources,&cancel,&mut history,conversation)
+    })();
+    if let Err(error)=&outcome {
+        let state=history.status(id)?;
+        if matches!(state.as_str(),"accepted"|"running"|"generated") {
+            let cancelled=error.to_string().contains("inference cancelled");
+            history.set_status(id,if cancelled{"cancelled"}else if state=="generated"{"interrupted"}else{"failed"},Some(&error.to_string()),if cancelled{"owner_or_parent_cancelled"}else{"operation_failed"},None)?;
+        }
+    }
+    outcome
+}
+
+fn infer_accepted(rt:&mut Runtime,id:&str,action:&str,request:&str,sources:&[serde_json::Value],cancel:&crate::cancellation::Cancellation,history:&mut crate::conversation::History,conversation:i64)->Result<()> {
     gate(rt)?;
     let m = read_config(rt)?;
     let defaults=Profile::default();
@@ -412,53 +417,60 @@ fn infer_inner(rt:&mut Runtime,id:&str,action:&str,request:&str,parent:Option<u3
         profile.memory_mib as usize * 1024 * 1024,
         &mut || cancel.cancelled(),
     )?;
+    // Flush inherited output before publishing the durable broker-owned completion.
+    output.sync_all()?;
     drop(output);
     drop(errors);
-    if result.cancelled || cancel.cancelled() {
-        fs::remove_file(&output_path)?;
-        println!("{}", serde_json::json!({"cancelled":true,"id":id}));
+    let observation = serde_json::json!({"model":m.name,"backend":m.backend_source,"model_source":m.model_source,"instruction_sha256":hash(request),"exit":result.exit,"timed_out":result.timed_out,"elapsed_ms":result.elapsed_ms,"peak_process_memory_bytes":result.peak_process_memory_bytes,"memory_limit_bytes":profile.memory_mib as u64*1024*1024,"context":profile.context,"max_new_tokens":profile.max_tokens,"cpu_threads":profile.threads,"gpu_layers":profile.gpu_layers,"authority":"proposal only"});
+    let mut bytes=Vec::new();
+    File::open(&output_path)?.take(16385).read_to_end(&mut bytes)?;
+    let raw_complete=bytes.len()<=16384;
+    if !raw_complete {bytes.clear();} // Full original remains in the protected output file.
+    let decoded=String::from_utf8(bytes.clone());
+    // Message content retains original whitespace; raw transport bytes are also immutable.
+    let original=decoded.as_ref().ok().map(|s| {
+        let tail=s.trim_end();
+        tail.strip_suffix("[end of text]").map(str::to_owned).unwrap_or_else(||s.clone())
+    });
+    let mut content=original.as_deref().unwrap_or("").trim().to_owned();
+    let cancelled=result.cancelled || cancel.cancelled();
+    let mut error=None;
+    let mut status="generated";
+    let mut finish_reason="backend_exit_unknown";
+    if cancelled {status="cancelled";finish_reason="owner_or_parent_cancelled";error=Some("Generation cancelled; partial output retained as evidence".to_owned());}
+    else if result.timed_out {status="failed";finish_reason="timeout";error=Some("Generation timed out; partial output retained as evidence".to_owned());}
+    else if result.exit!=0 {status="failed";finish_reason="backend_error";error=Some(format!("Model failed with exit {}; inspect {}",result.exit,errors_path.display()));}
+    else if !raw_complete || decoded.is_err() {status="invalid";finish_reason="invalid_output";error=Some(if !raw_complete{"model output too large"}else{"model output is not valid UTF-8"}.to_owned());}
+    if status=="generated" && !sources.is_empty() {
+        let citations=sources.iter().enumerate().map(|(i,s)|format!("\n[{}] {} (retrieved {})",i+1,s["url"].as_str().unwrap_or(""),s["retrieved_at"])).collect::<String>();
+        if citations.len()>=1500 {status="invalid";finish_reason="proposal_validation_failed";error=Some("source citation budget exceeded".into());}
+        else {
+            let limit=4096-citations.len()-200;
+            while content.len()>limit {content.pop();}
+            content=format!("Model analysis (not independently verified):\n{content}\n\nBounded draft: source excerpts and generation are limited; review against the full sources.\nRetrieved sources:{citations}");
+        }
+    }
+    let proposal=Proposal {version:1,id:id.into(),action:action.into(),content,source:format!("local-model:{}",m.name)};
+    if status=="generated" {
+        if let Err(invalid)=proposal.validate() {status="invalid";finish_reason="proposal_validation_failed";error=Some(invalid.to_string());}
+    }
+    let completion=crate::conversation::Completion {
+        version:1,id:id.into(),conversation,action:action.into(),request_sha256:hash(request),model:m.name.clone(),status:status.into(),error:error.clone(),finish_reason:finish_reason.into(),raw:bytes,raw_complete,
+        content:if matches!(status,"generated"|"invalid") && raw_complete {original}else{None},
+        proposal:if status=="generated" {Some(proposal.clone())}else{None},
+    };
+    // Publish before the legacy receipt and before SQLite commit: restart can reconcile.
+    completion.publish(&rt.root)?;
+    fs::write(rt.root.join(format!("model-{id}-receipt.json")),serde_json::to_vec_pretty(&observation)?)?;
+    history.apply(&completion,status,None)?;
+    if cancelled {
+        println!("{}",serde_json::json!({"cancelled":true,"id":id}));
         return Ok(());
     }
-    let observation = serde_json::json!({"model":m.name,"backend":m.backend_source,"model_source":m.model_source,"instruction_sha256":hash(request),"exit":result.exit,"timed_out":result.timed_out,"elapsed_ms":result.elapsed_ms,"peak_process_memory_bytes":result.peak_process_memory_bytes,"memory_limit_bytes":profile.memory_mib as u64*1024*1024,"context":profile.context,"max_new_tokens":profile.max_tokens,"cpu_threads":profile.threads,"gpu_layers":profile.gpu_layers,"authority":"proposal only"});
-    fs::write(
-        rt.root.join(format!("model-{id}-receipt.json")),
-        serde_json::to_vec_pretty(&observation)?,
-    )?;
-    ensure!(
-        result.exit == 0 && !result.timed_out,
-        "model failed: {result:?}; inspect {}",
-        errors_path.display()
-    );
-    ensure!(
-        fs::metadata(&output_path)?.len() <= 16384,
-        "model output too large"
-    );
-    let raw = fs::read_to_string(&output_path)?;
-    // llama-completion writes a terminal marker; retain raw output for evidence,
-    // but do not present that transport marker as part of the proposed note.
-    let mut content = raw
-        .trim()
-        .strip_suffix("[end of text]")
-        .unwrap_or(raw.trim())
-        .trim()
-        .to_owned();
-    // Commit the original decoded response before proposal validation or decoration.
-    history.append(conversation,id,"assistant",&content,Some(&m.name))?;
-    if !sources.is_empty() {
-        let citations=sources.iter().enumerate().map(|(i,s)|format!("\n[{}] {} (retrieved {})",i+1,s["url"].as_str().unwrap_or(""),s["retrieved_at"])).collect::<String>();
-        ensure!(citations.len()<1500,"source citation budget exceeded");
-        let limit=4096-citations.len()-200;
-        while content.len()>limit {content.pop();}
-        content=format!("Model analysis (not independently verified):\n{content}\n\nBounded draft: source excerpts and generation are limited; review against the full sources.\nRetrieved sources:{citations}");
-    }
+    if let Some(error)=error {bail!("{error}");}
     cancel.check()?;
-    let task = rt.submit(Proposal {
-        version: 1,
-        id: id.into(),
-        action: action.into(),
-        content,
-        source: format!("local-model:{}", m.name),
-    })?;
+    let task=rt.submit(proposal)?;
+    history.set_status(id,"completed",None,"backend_exit_unknown",Some(id))?;
     println!(
         "{}",
         serde_json::json!({"task":task,"inference":observation})

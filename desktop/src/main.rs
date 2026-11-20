@@ -69,11 +69,12 @@ async fn snapshot(state:tauri::State<'_,Bridge>)->Result<Value,String>{
     }).await.map_err(|e|e.to_string())?
 }
 #[tauri::command]
-async fn conversation_request(operation:String,conversation:Option<i64>,after:Option<i64>,state:tauri::State<'_,Bridge>)->Result<Value,String>{
+async fn conversation_request(operation:String,conversation:Option<i64>,after:Option<i64>,before:Option<i64>,state:tauri::State<'_,Bridge>)->Result<Value,String>{
     let root=state.root.clone();
     tauri::async_runtime::spawn_blocking(move||match operation.as_str(){
         "list"=>cli(&root,&["conversation-list"]),
         "select"=>cli(&root,&["conversation-select",&conversation.ok_or("Conversation required")?.to_string()]),
+        "earlier"=>cli(&root,&["conversation-page",&conversation.ok_or("Conversation required")?.to_string(),&before.ok_or("Cursor required")?.to_string()]),
         "history"=>cli(&root,&["conversation-history",&conversation.ok_or("Conversation required")?.to_string(),&after.unwrap_or(0).to_string()]),
         _=>Err("Unknown conversation operation".into())
     }).await.map_err(|e|e.to_string())?
@@ -97,8 +98,11 @@ async fn infer(instruction:String,state:tauri::State<'_,Bridge>)->Result<Value,S
     let cancelled=state.root.join(format!(".runtime/cancel-{id}")).exists();
     *active=None;
     state.busy.store(false,Ordering::SeqCst);
-    if cancelled { return Ok(json!({"cancelled":true})); }
-    result?
+    match result? {
+        Ok(value)=>Ok(value),
+        Err(_) if cancelled=>Ok(json!({"cancelled":true})),
+        Err(error)=>Err(error),
+    }
 }
 #[tauri::command]
 fn cancel_inference(state:tauri::State<'_,Bridge>)->Result<Value,String>{
@@ -280,8 +284,16 @@ fn main(){
         let capability_ids:std::collections::BTreeSet<_>=caps.as_array().expect("Capability list").iter().map(|c|c["id"].as_str().expect("Capability ID")).collect();
         assert_eq!(capability_ids,["intelligence","notes","terminal","projects","routines","research","services","devices","integrations"].into_iter().collect::<std::collections::BTreeSet<_>>(),"Paired broker capability identities");
         assert_eq!(evidence["runtime"],true,"Paired isolation evidence");
+        let conversation=cli(&runtime_root,&["conversation-history"]).expect("Paired conversation history");
+        let conversation_id=conversation["conversation"].as_i64().expect("Conversation identity");
+        assert!(conversation["messages"].is_array() && conversation["has_older"].is_boolean());
+        let list=cli(&runtime_root,&["conversation-list"]).expect("Paired conversation list");
+        assert!(list.as_array().expect("Conversation list").iter().any(|c|c["id"]==conversation_id));
+        let page=cli(&runtime_root,&["conversation-page",&conversation_id.to_string(),&i64::MAX.to_string()]).expect("Paired conversation pagination");
+        assert_eq!(page["conversation"],conversation_id);
+        assert!(page["messages"].is_array());
         ui_state::load(&runtime_root).expect("Protected UI state compatibility");
-        println!("{}",json!({"paired":true,"root":runtime_root,"webview":context.config().app.windows[0].data_directory,"title":context.config().app.windows[0].title,"broker":setup::broker(&runtime_root),"integrity":evidence}));
+        println!("{}",json!({"paired":true,"conversation_bridge":true,"root":runtime_root,"webview":context.config().app.windows[0].data_directory,"title":context.config().app.windows[0].title,"broker":setup::broker(&runtime_root),"integrity":evidence}));
         return;
     }
     tauri::Builder::default().manage(Bridge{root:root(),busy:AtomicBool::new(false),serial:Mutex::new(()),active:Mutex::new(None)})
