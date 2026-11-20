@@ -60,12 +60,28 @@ async fn snapshot(state:tauri::State<'_,Bridge>)->Result<Value,String>{
         let tasks=cli(&root,&["status"])?;
         let capabilities=cli(&root,&["capabilities"]).unwrap_or_else(|_|json!([]));
         let workspaces=json!({"projects":cli(&root,&["projects"]).ok(),"routines":cli(&root,&["routines"]).ok(),"endpoints":cli(&root,&["endpoints"]).ok(),"devices":cli(&root,&["devices"]).ok(),"workflows":cli(&root,&["workflows"]).ok()});
+        let conversation=cli(&root,&["conversation-history"])?;
         let events=cli(&root,&["events"])?;
         let records=cli(&root,&["desktop-records",r#"{"operation":"list"}"#])?;
         let memories=cli(&root,&["recall",""])?;
         let evidence=fs::read(root.join("evidence/checkpoint-3.json")).ok().and_then(|b|serde_json::from_slice::<Value>(&b).ok());
-        Ok(json!({"records":records,"workspaces":workspaces,"capabilities":capabilities,"tasks":tasks,"events":events,"memories":memories,"integrity":integrity(&root),"memory":memory(),"busy":busy,"benchmark":evidence,"root":root,"connected":true,"model":setup::configuration(&root)}))
+        Ok(json!({"conversation":conversation,"records":records,"workspaces":workspaces,"capabilities":capabilities,"tasks":tasks,"events":events,"memories":memories,"integrity":integrity(&root),"memory":memory(),"busy":busy,"benchmark":evidence,"root":root,"connected":true,"model":setup::configuration(&root)}))
     }).await.map_err(|e|e.to_string())?
+}
+#[tauri::command]
+async fn conversation_request(operation:String,conversation:Option<i64>,after:Option<i64>,state:tauri::State<'_,Bridge>)->Result<Value,String>{
+    let root=state.root.clone();
+    tauri::async_runtime::spawn_blocking(move||match operation.as_str(){
+        "list"=>cli(&root,&["conversation-list"]),
+        "select"=>cli(&root,&["conversation-select",&conversation.ok_or("Conversation required")?.to_string()]),
+        "history"=>cli(&root,&["conversation-history",&conversation.ok_or("Conversation required")?.to_string(),&after.unwrap_or(0).to_string()]),
+        _=>Err("Unknown conversation operation".into())
+    }).await.map_err(|e|e.to_string())?
+}
+#[tauri::command]
+async fn new_conversation(state:tauri::State<'_,Bridge>)->Result<Value,String>{
+    let root=state.root.clone();
+    tauri::async_runtime::spawn_blocking(move||cli(&root,&["conversation-new"])).await.map_err(|e|e.to_string())?
 }
 #[tauri::command]
 async fn infer(instruction:String,state:tauri::State<'_,Bridge>)->Result<Value,String>{
@@ -284,7 +300,7 @@ fn main(){
                 std::thread::spawn(move||{while app.state::<Bridge>().busy.load(Ordering::SeqCst){std::thread::sleep(std::time::Duration::from_millis(50));}app.exit(0);});
             }
         }})
-        .invoke_handler(tauri::generate_handler![image_bridge::pick_image_model,image_bridge::import_image_model,image_bridge::image_request,image_bridge::image_upload,image_bridge::image_progress,manage_records,desktop_exit,desktop_fullscreen,save_ui_drafts,load_ui_drafts,snapshot,infer,propose,tool_propose,plan_tool,source_report,routine_control,credential_set,propose_terminal,cancel_terminal,search_memory,approve_and_run,revoke,cancel_inference,inference_status,select_model,pick_model])
+        .invoke_handler(tauri::generate_handler![image_bridge::pick_image_model,image_bridge::import_image_model,image_bridge::image_request,image_bridge::image_upload,image_bridge::image_progress,manage_records,desktop_exit,desktop_fullscreen,save_ui_drafts,load_ui_drafts,snapshot,conversation_request,new_conversation,infer,propose,tool_propose,plan_tool,source_report,routine_control,credential_set,propose_terminal,cancel_terminal,search_memory,approve_and_run,revoke,cancel_inference,inference_status,select_model,pick_model])
         .run(context).expect("Unable to open Adaptive desktop");
 }
 

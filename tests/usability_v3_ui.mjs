@@ -249,3 +249,16 @@ modal=false;
 handlers.keydown({key:'9',ctrlKey:true,preventDefault(){}});
 assert.equal(s.view,'settings');
 console.log('PASS: advertised ninth workspace shortcut opens Settings.');
+
+// Transcript comes from the broker even with no browser-only session cache.
+s.data={...snapshot,conversation:{conversation:1,messages:[
+ {seq:1,role:'user',content:'original first <script>bad()</script>'},
+ {seq:2,role:'assistant',content:'original second response'}
+]}};
+s.selected=null;s.busy=false;
+const transcript=vm.runInContext('command()',context);
+assert(transcript.indexOf('original first')<transcript.indexOf('original second'));
+assert(!transcript.includes('<script>bad()</script>'));
+assert(!transcript.includes('Intelligence,<br>on your terms.'));
+assert(transcript.includes('data-action="conversations"'));
+console.log('PASS: broker transcript renders chronologically after restart without browser session prompts; content escaped.');
