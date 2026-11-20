@@ -52,6 +52,7 @@ try{
  const proposalBodies=await page.locator('.conversation-scroll > article.assistant-message .markdown').allTextContents();
  const expectedResponses=expected.filter(m=>m.role==='assistant'&&m.content==='Fixture completed response').length;
  assert.equal(proposalBodies.filter(t=>t==='Fixture completed response').length,expectedResponses);
+ assert.equal(await page.locator('.conversation-scroll .user-message').count(),expected.filter(m=>m.role==='user').length);
  assert.equal(await page.locator('.proposal-details:not([open])').count(),1);check('selected task details collapsed without duplicate assistant/user messages');
  // Failed proposal validation was archived without any durable failure marker.
  const archivedLong=expected.find(m=>m.turn==='too-long'&&m.role==='assistant');assert(archivedLong);

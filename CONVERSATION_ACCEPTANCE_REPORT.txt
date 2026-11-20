@@ -1,0 +1,222 @@
+ASTRA CONVERSATION ACCEPTANCE FIXES — FINAL VERIFICATION
+Date: 2026-11-20 (America/Toronto)
+Disposition: THE FIVE REQUESTED FIXES PASS THEIR APPLICABLE VERIFICATION GATES
+Promotion: NOT PERFORMED
+
+This report supersedes the failed acceptance findings in
+CONVERSATION_VERIFICATION_REPORT.txt for the five fixes below. The earlier report
+and its evidence remain preserved. Claims below distinguish executed tests from
+implementation scope and behavior that remains unverified.
+
+AUDITED CANDIDATE
+
+Candidate: a5c93a046e3d-1795206418721330800
+Production source: a5c93a046e3d0f98072955e58b88913ae47ee1a6
+Implementation commits: 6ce1e8b, a5c93a0
+Source worktree: C:\Users\Andersons\AstraLocal\dev
+Release: C:\Users\Andersons\AstraLocal\releases\a5c93a046e3d-1795206418721330800
+Build: C:\Users\Andersons\AstraLocal\builds\a5c93a046e3d-1795206418721330800
+New evidence: C:\Users\Andersons\AstraLocal\conversation-verification\fixes-1795206418395
+
+Release/controller verification rechecked executable hashes, source commit,
+verification-record hash, main-ledger schema fingerprint, and complete build-log
+hash. The log hash is:
+72c208a7c5e42b54f2d4aefff7391fc5f3ca098043608d2cd33a7477efff9171
+The candidate is recorded as verified. No installed application, daily data,
+verified worktree, or daily release selection was changed.
+
+WHAT CHANGED AND WHAT WAS TESTED
+
+1. Durable turn status — PASS
+   Accepted user text and a turn record commit atomically before cancellation,
+   model verification, or generation. Separate lifecycle metadata records accepted,
+   running, generated, completed, failed, cancelled, interrupted, invalid,
+   recovered and legacy-unverified outcomes. Message originals are not rewritten.
+   Tests: failed model setup, immediate/pre-start cancellation, backend failure,
+   timeout, active generation reads, parent exit, broker termination, duplicate
+   turn IDs, and concurrent duplicates. The accepted user remains stored with an
+   appropriate durable outcome; a live generation is not recovered as interrupted.
+   Sources: src/conversation.rs:20,102,118; src/model.rs:304.
+
+2. Crash recovery — PASS
+   The broker flushes generation output and publishes a checksummed, identity-bound
+   completion journal before writing the response to SQLite. Response, immutable
+   raw artifact and turn state commit together. Restart recovery is idempotent:
+   it restores a verified response once and reattaches a matching existing task
+   when present. It never runs a model, creates a proposal, approves or executes.
+   Tests: held a SQLite writer lock after a successful backend exit, terminated
+   the broker before assistant commit, then restarted history reads. Exactly one
+   assistant original was recovered; repeated reads added no duplicates and no
+   task was created. A matching already-existing task was reattached. A corrupted
+   journal checksum failed closed without changing original messages.
+   Sources: src/conversation.rs:129,303,319,346,422; src/model.rs:465,467.
+
+3. Invalid-response handling and original fidelity — PASS
+   Empty, oversized or otherwise structurally invalid output is retained as invalid,
+   with no task created. Raw response bytes are immutable supplementary artifacts;
+   original message whitespace is retained. Partial failed/cancelled output remains
+   evidence rather than a completed assistant message. Source-report citation
+   decoration cannot make an empty generation valid. Rejected assistant messages
+   are excluded from inference context without deleting their originals.
+   Tests: empty output, 4,200-byte output, empty source-report output, exact UTF-8,
+   original whitespace/transport bytes, attempted original/artifact UPDATE/DELETE,
+   failed output, timeout and cancellation. Source-report uses a deliberately
+   synthetic completed research receipt; no request went to its fixture URL.
+   Actual prompt capture verified original ordering, roles, content, delimiter
+   escaping, and exclusion of rejected assistant output.
+   Sources: src/model.rs:328,445,465,467,475;
+   src/conversation.rs:39,42,129 and context().
+
+4. Desktop pagination — PASS
+   A preceding-page endpoint returns up to 500 originals, an oldest-sequence cursor
+   and has_older. Load earlier messages prepends pages, deduplicates by sequence,
+   preserves chronological ordering and scroll position, and reaches the beginning.
+   Tests: broker reverse pagination recovered all 10,001 seeded originals exactly
+   once; after a committed WAL message, headless desktop controls traversed all
+   10,002 messages, including the oldest, with ascending unique sequence IDs.
+   Sources: src/conversation.rs:184; src/main.rs:599,606;
+   desktop/src/main.rs:72; desktop/frontend/app.js:24,36,167.
+
+5. Duplicate display — PASS
+   When a selected proposal already belongs to the displayed archive, its details
+   are collapsed separately rather than repeated as another assistant message.
+   The browser-cached user prompt is also suppressed for that archived turn.
+   Tests: selected a proposal with an existing archived response and cached prompt;
+   assistant-copy count and user-message count stayed equal to archived originals.
+   Proposal details remained available but collapsed.
+   Source: desktop/frontend/app.js:36.
+
+FULL VERIFICATION OUTCOME
+
+Fresh offline pipeline on the final corrected production commit:
+  Runtime unit tests: 22 passed, 0 failed, 2 intentionally ignored.
+  Desktop unit tests: 10 passed, 0 failed, 1 intentionally ignored.
+  Worker unit tests: no tests defined.
+  Local workflow unit checks: 7 passed.
+  Broker regressions: all 18 passed.
+  Frontend suites: all 7 passed.
+  Packaged-release authorization/no-replay/maintenance/isolation smoke: passed.
+  Exact packaged desktop/broker conversation bridge probe: passed, including
+    history, list, and preceding-page calls (conversation_bridge=true).
+
+Broker suites:
+  intelligence, controlnet_layout, images, desktop_records, conversations,
+  conversation_acceptance, checkpoints, runtime_paths, terminal, filesystem,
+  projects, routines, network, devices, workflows, capability_security,
+  capability_recovery, endpoint_tls.
+Frontend suites:
+  desktop_controls, usability_v3_ui, usability_v3_guided, usability_v3_finish,
+  usability_v3_accessibility, images_ui, conversation_ui_verification.
+Ignored unit cases require separately acquired real architecture assets or the
+separate TLS fixture. TLS was exercised by endpoint_tls; the real architecture
+asset cases were not claimed as run.
+
+Additional runs against the exact final packaged broker:
+  tests/conversation_acceptance.py: all 15 acceptance cases passed.
+  tests/conversation_ui_verification.mjs: all 10 frontend cases passed, with no
+    page errors or reported axe violations. The populated audit still lists
+    automated incomplete checks for aria-prohibited-attr and color-contrast.
+  tests/conversation_lifecycle_verification.py: all 3 release lifecycle checks
+    passed on a copied synthetic ledger with the actual candidate and the older
+    verified release fa47d05e820e-1795188074981870800.
+
+The rollback fixture ran actual broker initialization/isolation/model enrollment,
+snapshots, SQLite backups, leases and controller state transitions. Only Git
+checkout/tag operations were mocked. It preserved all original messages, raw
+artifacts, lifecycle outcomes, active selection, and a response generated after
+update through rollback and a forward switch. Transition snapshots passed SQLite
+integrity checks and retained committed turn status. All selected pointers were
+inside the evidence directory's synthetic home; no daily promotion occurred.
+
+SECURITY, ORIGINALS AND LIMITS
+
+New and legacy originals remain preserved. Migration from the original version-0
+conversation schema to additive version 2 retained every tested original sequence,
+role, content, model label and timestamp. Unknown historical outcomes are labelled
+legacy-unverified rather than retrospectively declared completed. No original
+message or artifact is updated/deleted by the broker's acceptance/recovery path.
+
+Real AppContainer tests denied model read/write access to the conversation DB,
+committed WAL and SHM (Windows error 5 in all six attempts). Generated SQL/template/
+script text remained inert, and earlier originals were unchanged. Existing broker
+approval, isolation, recovery and TLS gates passed. Frontend history/reopening
+issued no approval, execution or inference calls. WAL-aware backup while a writer
+connection remained open preserved a committed message, raw artifact and recovered
+turn status with successful integrity_check.
+
+limits-verification.json records source comparisons against the pre-fix commit:
+  - model profile definitions and validation limits are identical;
+  - inference backend argument vector is identical;
+  - context budget formula is identical;
+  - semantic-memory module is unchanged;
+  - original 4,096-byte request/proposal limits and 16,384-byte response capture
+    bound remain in force.
+Retrieval counts and budget were not expanded. Excluding rejected assistant output
+is the correctness change; original user requests remain eligible for retrieval.
+No semantic memory, context expansion, model-memory limit or response-limit change
+was implemented.
+
+REMAINING LIMITS — NOT CLAIMED AS TESTED OR SOLVED
+
+The CLI backend does not expose a reliable finish reason. A successful structurally
+valid response has backend_exit_unknown, and the desktop explicitly says
+"Response ready; completeness unverified". The internal completed lifecycle state
+means valid response/proposal recording, not proof of semantic completeness or a
+verified EOS/token-limit stop. The deliberately incomplete zero-exit fixture is
+therefore labelled without a semantic-completion claim. No heuristic or limit
+increase was substituted for missing backend metadata.
+
+The completion journal closes the tested backend-success/SQLite-commit window.
+If a crash occurs before verified completion evidence is published, recovery
+retains the request/output evidence and reports interruption rather than inventing
+completion. Power-loss durability was not physically tested. Malformed completion
+evidence is not automatically trusted or replayed.
+
+Generation fixtures use a deterministic hash-pinned native executable inside real
+AppContainer isolation, not real language-model weights/tokenization. The frontend
+run uses pinned Playwright 1.56.1 and axe-core 4.11.0 with headless Edge and a test
+Node adapter to the actual packaged broker. This does not certify native Tauri
+conversation IPC, a full native app relaunch, or screen-reader behavior. The real
+packaged desktop bridge probe was separately exercised.
+
+Rollback preservation was tested for the stated older release. Arbitrary future
+sidecar schema migrations and old-writer compatibility still require explicit
+review. Older apps without lifecycle support do not record the new metadata.
+Earlier browser-only prompts are not reconstructed or silently imported, image
+conversations retain their separate subsystem, and source-report still stores its
+prepared question/evidence request. Those routes were not redesigned here.
+
+SOURCE AND EVIDENCE MAP
+
+All source paths above are relative to C:\Users\Andersons\AstraLocal\dev.
+New evidence directory:
+C:\Users\Andersons\AstraLocal\conversation-verification\fixes-1795206418395
+
+verification-summary.json       Candidate identity and aggregate outcomes
+build-records/release.json      Verified executable hashes and source commit
+build-records/verification.json Standard gate summary and log hash
+build-records/build-test.log    Complete final offline build/test log
+results.json, broker.jsonl      Exact packaged-broker acceptance cases/calls
+acceptance.stdout.log           Fresh packaged acceptance output
+frontend-results.json           Ten frontend cases, audit and bridge calls
+frontend-history.png           Historical transcript screenshot
+frontend-final.png             Transcript with selected proposal details
+lifecycle-results.json          Actual synthetic rollback/forward outcomes
+lifecycle-*/                   Copied ledger, snapshots, state and transition log
+limits-verification.json        Unchanged limits/profile/argument checks
+wal-snapshot/                  Snapshot including committed WAL transaction
+assets/, data/                 Synthetic manifests, raw outputs and SQLite stores
+test-source/                   Copies of the executed harnesses/fixture source
+evidence-manifest.json          SHA-256 inventory of retained evidence
+
+Reproduction against this exact candidate, using a NEW evidence directory:
+  Set ASTRA_CONVERSATION_BROKER to its adaptive-runtime.exe.
+  Set ASTRA_CONVERSATION_EVIDENCE_DIR to the new directory.
+  Run python tests/conversation_acceptance.py.
+  Set ASTRA_CONVERSATION_EVIDENCE to that directory and ASTRA_UI_TEST_TOOLS to
+    C:\Users\Andersons\AstraLocal\cache\ui-test-tools.
+  Run node tests/conversation_ui_verification.mjs.
+  Run python tests/conversation_lifecycle_verification.py with --evidence,
+    --release and --old-release paths as used above.
+Use synthetic data only. The full build remains .\Astra.ps1 build from a clean
+committed development worktree. Promotion requires separate explicit authorization.
