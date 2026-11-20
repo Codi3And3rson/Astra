@@ -115,7 +115,7 @@ const definitions=JSON.parse(fs.readFileSync(new URL('../protocols/tools.json',i
 const schema=JSON.parse(fs.readFileSync(new URL('../protocols/proposal.schema.json',import.meta.url),'utf8'));
 assert.deepEqual(definitions.map(t=>t.action).sort(),schema.properties.action.enum.slice().sort());
 assert.deepEqual(Object.keys(forms).sort(),definitions.filter(t=>t.action!=='create_note').map(t=>t.action).sort());
-const groups={terminal:['terminal'],projects:['project_register','project_index','project_read','project_search','project_edit','project_revoke'],routines:['routine_save','workflow_plan'],research:['research_fetch','research_search','endpoint_register'],services:['endpoint_register','endpoint_call','endpoint_revoke'],devices:['lan_discover','device_discover','device_register','device_inspect','device_pair','device_query','device_command','device_revoke'],integrations:['endpoint_register','endpoint_call','endpoint_revoke']};
+const groups={intelligence:['intelligence'],terminal:['terminal'],projects:['project_register','project_index','project_read','project_search','project_edit','project_revoke'],routines:['routine_save','workflow_plan'],research:['research_fetch','research_search','endpoint_register'],services:['endpoint_register','endpoint_call','endpoint_revoke'],devices:['lan_discover','device_discover','device_register','device_inspect','device_pair','device_query','device_command','device_revoke'],integrations:['endpoint_register','endpoint_call','endpoint_revoke']};
 s.data={...snapshot,capabilities:Object.entries(groups).map(([id,actions])=>({id,actions,available:true})),workspaces:{projects:[{id:hostile}],devices:[],routines:[],endpoints:[]}};
 calls=[];
 for(const [name,id] of Object.entries(capabilityIds)) {

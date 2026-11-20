@@ -42,7 +42,8 @@
         "device_query",
         "device_command",
         "device_revoke",
-        "workflow_plan"
+        "workflow_plan",
+        "intelligence"
       ]
     },
     "content": {
