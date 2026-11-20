@@ -1,0 +1,33 @@
+Stable conversation titles — verification
+Date: 2026-11-20
+Fix commit: d845ce9
+Verified candidate: d845ce94dfc5-1795209114765623500
+
+Chooser titles now use the earliest user message by sequence, retaining the
+existing 80-character display truncation. Later messages, cancellation, responses
+or alphabetic ordering cannot replace the opening-message title. No messages,
+schemas, model settings, memory/context budgets or response limits were changed.
+
+PASS: Four conversation unit tests, including a new regression for empty threads,
+assistant-first history, alphabetically earlier follow-ups, different model
+responses, separate conversations, reopened storage and unchanged originals.
+PASS: Full offline build pipeline: both packages, 18 broker regressions, seven
+frontend suites, security/isolation/TLS and packaged-release smoke checks.
+PASS: Real native candidate in isolated acceptance runtime/WebView profile.
+A native composer follow-up beginning AAAA was accepted into a thread whose
+opening title begins ZEBRA. The chooser retained ZEBRA before and after reopening
+and a full native app close/relaunch. The other thread kept its own opening title.
+PASS: Stored originals retained; SQLite integrity_check ok. No task approved.
+
+Native scope: The title fixture deliberately had no model configured. Generation
+failed as expected while preserving the accepted follow-up. Real-model switching,
+screen-reader testing and model quality were not rerun in this title-only test.
+Native accessibility snapshots and ledger assertions are retained at:
+C:\Users\Andersons\AstraLocal\conversation-verification\stable-titles
+Native runtime:
+C:\Users\Andersons\AstraLocal\acceptance\d845ce94dfc5-1795209114765623500
+
+Implementation: src/conversation.rs:70 (first-user query; originals unchanged).
+Build used a clean auxiliary checkout of the committed fix so the user's existing
+uncommitted CONVERSATION_ACCEPTANCE_REPORT.txt edit could remain untouched in dev.
+No promotion occurred. Daily data and installed application were not changed.
