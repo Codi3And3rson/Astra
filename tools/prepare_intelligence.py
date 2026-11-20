@@ -34,8 +34,8 @@ def main():
         if digest(archive)!=lock['python']['sha256']: raise ValueError('Python archive hash mismatch')
         if {p.name:digest(p) for p in wheels.glob('*.whl')}!=lock['wheels']: raise ValueError('wheelhouse hash mismatch')
         prior=json.loads((dest/'manifest.json').read_text())
-        for name,expected in prior['assets'].items():
-            if name.startswith('bge-small-en-v1.5/') and digest(bundle/name)!=expected: raise ValueError('model hash mismatch')
+        for name,asset_hash in prior['assets'].items():
+            if name.startswith('bge-small-en-v1.5/') and digest(bundle/name)!=asset_hash: raise ValueError('model hash mismatch')
     if not args.offline:
         download('https://www.python.org/ftp/python/3.12.10/python-3.12.10-embed-amd64.zip', archive)
         if expected:
