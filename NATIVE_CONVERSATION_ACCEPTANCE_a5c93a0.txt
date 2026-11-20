@@ -1,0 +1,223 @@
+ASTRA NATIVE CONVERSATION ACCEPTANCE
+Date: 2026-11-20 (America/Toronto)
+Candidate: a5c93a046e3d-1795206418721330800
+Production commit: a5c93a046e3d0f98072955e58b88913ae47ee1a6
+Disposition: CORE NATIVE CONVERSATION TESTS PASSED; ONE USABILITY FINDING
+Promotion: NOT PERFORMED
+
+SCOPE AND ISOLATION
+
+This run used the exact packaged Windows desktop application, its native Tauri/
+WebView IPC, and the actual pinned local language models. It did not use headless
+Edge, a mocked bridge, browser evaluation, or a synthetic completion executable.
+Windows app interaction used the computer-use skill's @oai/sky API. This is
+agent-operated functional acceptance, not an unaided human usability or
+screen-reader certification.
+
+The app was prepared and launched through tools/native_acceptance.py. The window
+was consistently titled "Astra Acceptance - TEST DATA". All new conversation
+state, model validation, model configuration and WebView data stayed under:
+C:\Users\Andersons\AstraLocal\acceptance\a5c93a046e3d-1795206418721330800
+
+Both real model files and all pinned backend files were copied into this test
+profile before enrollment. Native model selection referenced only those copies.
+No daily data, credentials, existing notes, model configuration or WebView profile
+was copied or used. No original asset was enrolled or granted a test model SID.
+All 42 original model/backend file hashes were rechecked unchanged at the end.
+The existing user edit to CONVERSATION_ACCEPTANCE_REPORT.txt was left unchanged,
+with its baseline and final hash equality recorded. No production code or limits
+were changed. Candidate executable hashes still match its verified release record.
+
+NATIVE TEST OUTCOMES
+
+1. Exact isolated native launch — PASS
+   Four independent native desktop launches used the same isolated test profile.
+   Actual close operations removed the test window/process before relaunch.
+   Hash checks and the synthetic pair probe confirmed the exact candidate and
+   separate runtime/WebView selection. No daily release selection occurred.
+
+2. Native real 4B enrollment — PASS
+   The copied Huihui-Qwen3.5-4B-abliterated-Q4_K_M file was selected in native
+   Settings using its path and Verify and use local model. The app ran its real
+   checksum, isolation and bounded-generation validation, then displayed the
+   verified 4B model. No CLI configure-model substituted for the UI interaction.
+
+3. Two native conversations — PASS
+   ALPHA and BETA were created using the native Command Center composer and
+   New session button. ALPHA introduced SAPPHIRE-731; BETA introduced ORCHID-482.
+   Four original rows were stored, with each real response present exactly once.
+   Proposal details were collapsed separately rather than duplicating the
+   assistant response. No proposal was approved or executed.
+
+4. Full native restart 1 — PASS
+   Closed the native application and relaunched it through the acceptance
+   launcher. All four original rows, active BETA selection and the 4B enrollment
+   persisted. Opening Command Center showed BETA's original pair.
+   The app starts at Choose a task rather than restoring the prior screen; the
+   persisted conversation is shown after navigating to Command Center.
+
+5. Native conversation reopening — PASS
+   Opened Conversations and chose ALPHA from the native dialog. The original
+   ALPHA user/assistant pair was displayed without rewriting stored originals.
+   Selection persisted as conversation ID 1. BETA remained ID 2.
+
+6. Native 4B -> 9B switching — PASS
+   Selected the copied Qwen3.5-9B-Q4_K_M file through native Settings. The app
+   performed a real validation generation and displayed verified 9B activation.
+   All four pre-switch message rows remained byte-for-byte identical in their
+   stored fields. The profile limits exactly matched the initial 4B profile.
+
+7. Real cross-model ALPHA recall — PASS
+   With 9B active, submitted through the native composer:
+   "What project codename did I give earlier? Reply with only that codename."
+   The latest prompt did not repeat the codename. The actual 9B response was
+   SAPPHIRE-731. The original four message rows stayed unchanged; the new pair
+   was attributed to the 9B model in storage.
+
+8. Full native restart 2 — PASS
+   Closed and relaunched the native application again. All six originals,
+   active ALPHA selection and 9B enrollment persisted. Command Center showed
+   both ALPHA pairs, including the cross-model recall response.
+
+9. BETA reopening and independent real-model recall — PASS
+   Reopened BETA through the native chooser and submitted:
+   "What codename belongs to this conversation? Reply with only the codename."
+   The actual 9B response was ORCHID-482, without the codename in that latest
+   prompt. All six earlier originals stayed unchanged. This verifies the two
+   tested transcript/retrieval paths; it is not a universal language-model
+   recall guarantee. The Recent activity rail remains global task activity;
+   those labels are separate from the selected conversation's transcript.
+
+10. Native generation cancellation — PASS
+    Submitted a detailed list request and used the actual Stop Generation
+    control while the real 9B process was generating text. The retained partial
+    output was 35 bytes: "1. Define a clear research question".
+    The request remained an original user message with durable cancelled status,
+    owner_or_parent_cancelled reason, and no assistant completion or task.
+    The UI showed Generation cancelled, and the composer was usable again.
+
+11. Native archive paging — PASS, WITH EXPLICIT FIXTURE SCOPE
+    Added a separate, clearly labelled synthetic archive fixture containing
+    520 original messages (260 user/assistant pairs). These were seeded test
+    records, not 520 generated responses. The nine real native-request message
+    rows were verified unchanged before and after fixture creation.
+    Native Refresh loaded the latest 500 entries beginning at fixture 0010.
+    Clicking Load earlier messages exercised the real native pagination IPC.
+    The earlier control disappeared at the beginning; scrolling up displayed
+    fixture 0000 user and assistant entries. SQL confirmed all 520 originals
+    remained stored, in order. The Windows accessibility helper truncates large
+    document extraction, so an exhaustive 520-node native UIA count is not
+    claimed. Reaching the oldest entry was visually observed and recorded.
+
+12. Full native restart 3 and cancelled-state recovery — PASS
+    Closed and relaunched the app a third time. All 529 stored rows and active
+    fixture selection persisted. Reopening BETA displayed its earlier responses
+    and the cancelled request with its cancelled outcome still labelled. No
+    replay or automatic task creation occurred.
+
+13. Native 9B -> 4B switchback — PASS
+    Re-selected the copied real 4B model in native Settings. The app revalidated
+    and activated it. All profile values were identical to the initial model
+    enrollment. BETA's stored responses retained their original model provenance,
+    and the cancelled request remained visible after the switchback.
+
+14. Final preservation and authorization audit — PASS
+    The isolated native app was closed at the end. All 529 stored originals were
+    unchanged from the pre-third-restart snapshot: nine native-request messages
+    plus 520 explicitly synthetic archive records. The five native turns were
+    four completed generation/proposal recordings and one cancelled turn.
+    All raw response artifact hashes validated; SQLite integrity_check was ok.
+    All nine tasks (five preparation fixtures plus four real native proposals)
+    remained proposed, with approval expiry zero and no execution receipts.
+    The candidate's verified hashes and all 42 original asset hashes matched.
+
+UNCHANGED PROFILE / LIMITS
+
+All three native enrollments used the stock supported-model profile, unchanged:
+  context: 8192
+  threads: 8
+  max_tokens: 256
+  gpu_layers: 0
+  memory_mib: 12288
+  deadline_seconds: 300
+  qwen35: true
+
+No limits control, source constant, model manifest profile value, memory setting,
+or context budget was edited. The initial empty test profile had no model; the
+native selector applied its existing supported-model defaults. The identical
+profile was verified for 4B, 9B and the return to 4B. No semantic memory or context
+expansion was implemented.
+
+USABILITY FINDING — NOT FIXED IN THIS CANDIDATE
+
+Conversation chooser titles are unstable as a thread grows. BETA originally
+appeared with its opening BETA prompt, but after cancellation its chooser label
+changed to the cancellation request. The same conversation ID and all five BETA
+messages remained intact, and it could still be reopened using the new label.
+
+Source inspection explains the observed behavior:
+C:\Users\Andersons\AstraLocal\dev\src\conversation.rs:71
+list() uses min(CASE WHEN m.role='user' THEN m.content END), which chooses the
+lexicographically smallest user text rather than a stable first-message title.
+This can make a saved conversation harder to recognize. The run is therefore
+core functional PASS WITH A USABILITY FINDING, not an unqualified usability pass.
+The candidate was not edited or rebuilt to hide this finding.
+
+SCOPE THAT REMAINS UNVERIFIED
+
+- Unaided human usability, timings-to-find tasks, screen readers and native owner
+  confirmation dialogs were not tested. No approval/security dialog was accepted.
+- This run performed normal native close/relaunch, not native-process crash,
+  power-loss, installer or clean-host acceptance. Earlier broker crash/rollback
+  evidence retains its separate scope.
+- Successful CLI completion does not expose a reliable semantic finish reason.
+  The native UI correctly displayed completeness unverified. EOS/token-limit
+  completeness is not certified by the two short recall responses.
+- Native paging used a 520-message synthetic fixture. The prior 10,002-message
+  headless test is separate evidence; it is not relabelled as native testing.
+- One UI automation input after restart reported unavailable geometry. Fresh
+  window selection/activation and screenshot capture resolved it; no duplicate
+  request was submitted. This run was operator-assisted throughout.
+
+EVIDENCE AND RELEVANT SOURCE
+
+Evidence base:
+C:\Users\Andersons\AstraLocal\acceptance\a5c93a046e3d-1795206418721330800
+
+acceptance.json / pair.log       Original isolated-profile/candidate preparation
+native-assets.json              Pinned private test-copy provenance
+launch.jsonl                    Four isolated native launcher recover operations
+native-launch-1..4.*.log         Native launch stdout/stderr (no stderr failures)
+native-evidence/
+  native-conversation-results.json  Structured 14 passes plus usability finding
+  baseline.json                     Existing-report preservation baseline
+  alpha-originals.json              First native original pair
+  pre/post-restart-*.json            Original-field comparisons across restarts
+  model-*-profile.json               Exact native-enrollment profiles/asset paths
+  cancelled-native-ledger.json       Cancelled user, no task, 35 partial bytes
+  pagination-fixture.json            Explicitly synthetic paging provenance
+  final-ledger.json                  Final originals, statuses, hashes and tasks
+  original-assets-final-hashes.json  All 42 original assets unchanged
+  01..23 named .json/.jpg files       Native UIA snapshots and window screenshots
+  evidence-manifest.json             SHA-256 evidence inventory
+
+Selected visual evidence:
+  03-alpha-4b-response-0.jpg
+  06-restarted-beta-restored-0.jpg
+  09-native-model-9b-active-0.jpg
+  10-real-9b-alpha-recall-0.jpg
+  14-real-9b-beta-isolated-recall-0.jpg
+  19-native-oldest-message-visible-0.jpg
+  22-native-switchback-4b-0.jpg
+  23-cancelled-outcome-visible-after-switchback-0.jpg
+
+Relevant implementation:
+  tools/native_acceptance.py:15,57    Isolated preparation and exact native launch
+  desktop/src/main.rs:261            Separate WebView/title configuration
+  desktop/src/setup.rs:46            Native supported-model validation/activation
+  src/conversation.rs:70             Chooser list and observed title limitation
+
+The report and evidence were added without modifying the user's existing report
+edit, production source, installed application, daily runtime, limits, or release
+selection. No promotion occurred. The isolated test data and asset copies remain
+available for review.
