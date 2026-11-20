@@ -142,7 +142,9 @@ def smoke(release, root, log):
     atomic(root.parent / 'managed-runtime.json', {'format': 1, 'synthetic': True})
     broker(release, root, 'init', log=log)
     broker(release, root, 'check-isolation', log=log)
-    assert len(broker(release, root, 'capabilities')) == 8
+    assert {c['id'] for c in broker(release, root, 'capabilities')} == {
+        'intelligence', 'notes', 'terminal', 'projects', 'routines',
+        'research', 'services', 'devices', 'integrations'}
     broker(release, root, 'propose', 'release-note', 'Release regression retained note')
     broker(release, root, 'run', 'release-note', expected=1)
     broker(release, root, 'approve', 'release-note')

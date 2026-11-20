@@ -261,7 +261,8 @@ fn main(){
         let notes=cli(&runtime_root,&["recall",""]).expect("Paired broker recall");
         let evidence=integrity(&runtime_root);
         assert!(tasks.is_array() && events.is_array() && notes.is_array());
-        assert_eq!(caps.as_array().expect("Capability list").len(),8);
+        let capability_ids:std::collections::BTreeSet<_>=caps.as_array().expect("Capability list").iter().map(|c|c["id"].as_str().expect("Capability ID")).collect();
+        assert_eq!(capability_ids,["intelligence","notes","terminal","projects","routines","research","services","devices","integrations"].into_iter().collect::<std::collections::BTreeSet<_>>(),"Paired broker capability identities");
         assert_eq!(evidence["runtime"],true,"Paired isolation evidence");
         ui_state::load(&runtime_root).expect("Protected UI state compatibility");
         println!("{}",json!({"paired":true,"root":runtime_root,"webview":context.config().app.windows[0].data_directory,"title":context.config().app.windows[0].title,"broker":setup::broker(&runtime_root),"integrity":evidence}));
