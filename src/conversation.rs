@@ -68,7 +68,7 @@ impl History {
         Ok(id)
     }
     pub fn list(&self) -> Result<Vec<serde_json::Value>> {
-        let mut q=self.0.prepare("SELECT c.id,c.created,count(m.seq),min(CASE WHEN m.role='user' THEN m.content END) FROM conversations c LEFT JOIN messages m ON m.conversation=c.id GROUP BY c.id ORDER BY c.id DESC")?;
+        let mut q=self.0.prepare("SELECT c.id,c.created,count(m.seq),(SELECT first.content FROM messages first WHERE first.conversation=c.id AND first.role='user' ORDER BY first.seq LIMIT 1) FROM conversations c LEFT JOIN messages m ON m.conversation=c.id GROUP BY c.id ORDER BY c.id DESC")?;
         Ok(q.query_map([],|r|Ok(serde_json::json!({"id":r.get::<_,i64>(0)?,"created":r.get::<_,i64>(1)?,"messages":r.get::<_,i64>(2)?,"label":r.get::<_,Option<String>>(3)?.unwrap_or_default().chars().take(80).collect::<String>()})))?.collect::<rusqlite::Result<_>>()?)
     }
     pub fn select(&self, conversation: i64) -> Result<()> {
@@ -534,4 +534,22 @@ mod tests {
         drop(h);
         std::fs::remove_dir_all(root).unwrap();
     }
+    #[test]
+    fn chooser_title_uses_first_user_original_across_append_and_restart() {
+        let (root,mut h)=fixture();let c=h.current().unwrap();
+        assert_eq!(h.list().unwrap()[0]["label"],"");
+        h.append(c,"assistant-first","assistant","Earlier assistant",Some("old")).unwrap();
+        h.append(c,"opening","user","Zebra project recognizable opening",None).unwrap();
+        h.append(c,"later","user","Alphabetically earlier later request",None).unwrap();
+        h.append(c,"reply","assistant","A different model response",Some("new")).unwrap();
+        let originals=h.messages(c,0,500).unwrap();
+        assert_eq!(h.list().unwrap()[0]["label"],"Zebra project recognizable opening");
+        let other=h.new_conversation().unwrap();h.append(other,"other","user","Other thread",None).unwrap();
+        drop(h);let h=History::open(&root).unwrap();
+        let entry=h.list().unwrap().into_iter().find(|v|v["id"]==c).unwrap();
+        assert_eq!(entry["label"],"Zebra project recognizable opening");
+        assert_eq!(serde_json::to_string(&originals).unwrap(),serde_json::to_string(&h.messages(c,0,500).unwrap()).unwrap());
+        drop(h);std::fs::remove_dir_all(root).unwrap();
+    }
+
 }
