@@ -77,7 +77,8 @@ def main():
         if json.loads(revision_file.read_text())!=expected['model']: raise ValueError('source lock: model revision mismatch')
         for name,sha in expected.get('model_assets',{}).items():
             if digest(model/name)!=sha: raise ValueError('source lock: model asset mismatch')
-    shutil.copyfile(Path(__file__).with_name('intelligence_worker.py'), bundle/'intelligence_worker.py')
+    worker=Path(__file__).with_name('intelligence_worker.py').read_bytes().replace(b'\r\n',b'\n')
+    (bundle/'intelligence_worker.py').write_bytes(worker)
     # pip moves directories from a protected temporary tree. Restore inheritance
     # inside this dedicated bundle so its task-specific AppContainer RX grant works.
     subprocess.run(['icacls',str(bundle),'/inheritance:e','/T','/Q'],check=True,stdout=subprocess.DEVNULL)

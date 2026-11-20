@@ -1,0 +1,2 @@
+# The specialist script is a byte-pinned executable resource.
+tools/intelligence_worker.py text eol=lf
