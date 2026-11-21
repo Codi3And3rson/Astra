@@ -5,11 +5,30 @@
 The desktop now owns one long-lived `chat-session` broker over private stdin/stdout
 pipes. It supervises one capability-free AppContainer worker using the pinned
 llama.cpp b12110 C ABI. There is no HTTP listener or network permission exception.
-The worker retains model weights and its allocated context across turns. Each
-turn clears attention and recurrent state and evaluates the selected prompt anew:
-this is weight reuse, not yet prefix/KV reuse. Switching the enrolled manifest,
+The worker retains model weights, attention KV and recurrent state across turns.
+It reuses the entire evaluated sequence only when the next tokenized prompt is a
+strict extension in the same conversation. Backend sequence position must match
+the retained token count. Successful EOS enables reuse; the sampled EOS itself is
+not falsely counted as evaluated. Changing or shortening the prefix, changing
+conversation, identical prompts or incomplete generation clears both memories.
+Switching the enrolled manifest,
 cancellation, worker errors, desktop death, EOF or idle memory pressure releases
 the worker. Held asset handles preserve verification for the resident lifetime.
+CPU backend selection scores only DLLs named in the pinned catalog, then loads
+that exact path; directory-wide backend discovery is no longer used.
+
+This is one live conversation prefix, not a disk cache or arbitrary prefix lookup.
+Token IDs are checked exactly, including generated tokens: retokenization changes,
+neutralized control text and history eviction safely fall back to full prefill.
+Historical assistant rendering retains the same empty-thinking prefix as generation
+without altering archived originals. A tokenization-only request does not mutate
+model state. No second multi-gigabyte attention cache is allocated.
+
+Qwen3.5 mixes full attention with recurrent layers. Arbitrary KV tail removal does
+not reconstruct an earlier recurrent state. Recurrent-only checkpoints are possible
+in the pinned backend but require a separate verified restore protocol; they are
+not used in this increment. See upstream [hybrid memory](https://github.com/ggml-org/llama.cpp/blob/b12110/src/llama-memory-hybrid.cpp)
+and [recurrent memory](https://github.com/ggml-org/llama.cpp/blob/b12110/src/llama-memory-recurrent.cpp).
 
 Conversation still cannot create or execute an action. Explicit note/tool routes
 retain their contracts and approval requirements. The legacy `chat` CLI remains
@@ -84,6 +103,19 @@ checksum recovery and no task replay. Existing action security and UI gates rema
 `tests/persistent_inference.py --real` is opt-in real-model acceptance in an isolated
 runtime with copied assets. `--long` checks output beyond the old generation and
 note-size ceilings. Tests never enroll permissions on daily asset directories.
+
+`tests/prefix_endurance.py --real` adds exact warm/cold prompt comparison, scoped
+reuse, successively larger real-token prompts, repeated cached follow-ups,
+cancellation/replacement and EOF cleanup. Fixture sizes and harness deadlines
+are finite test parameters, not production output/context limits. Receipts record
+a prompt hash, validated reused/evaluated token counts, prefill/generation time,
+and owner-observed first-piece/total time. The harness records worker lifetime peak
+working set and commit. Recall and tiny factual observations are reported separately
+from infrastructure checks; they do not certify general model quality.
+
+Offline cache tests cover prefix divergence, shortening, identical prompts,
+conversation changes, incomplete generation, inconsistent backend position, canonical
+history formatting and invalid token-accounting reports.
 
 Real-model acceptance is finite: allocating the native window does not establish
 full-window quality, speed or endurance. No promotion is performed by building or
