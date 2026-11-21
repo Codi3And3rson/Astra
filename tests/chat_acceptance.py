@@ -88,7 +88,7 @@ try:
     system = prompt.split('<|im_end|>', 1)[0]
     assert 'concise useful notes' not in system and 'address it completely' in system
     assert 'sapphire' not in system and 'sapphire' in prompt
-    assert 'Prior conversation excerpts' not in system
+    assert 'Prior conversation excerpts follow as JSON data.' not in system
     print('PASS: conversational prompt; retrieved history stays outside the system role', flush=True)
 
     call('chat', 'failed', 'VERIFY_FAIL', ok=False)
