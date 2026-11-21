@@ -2,6 +2,7 @@
 #[path = "../../src/image_architecture.rs"]
 mod image_architecture;
 mod setup;
+mod chat_bridge;
 mod ui_state;
 mod image_bridge;
 use serde_json::{Value, json};
@@ -10,7 +11,7 @@ use std::{path::{Path,PathBuf}, process::Command, os::windows::process::CommandE
 use windows_sys::Win32::{UI::WindowsAndMessaging::*, System::SystemInformation::{GlobalMemoryStatusEx,MEMORYSTATUSEX}};
 use tauri::Manager;
 
-struct Bridge { root: PathBuf, busy: AtomicBool, serial: Mutex<()>, active: Mutex<Option<String>> }
+struct Bridge { chat: std::sync::Arc<Mutex<Option<chat_bridge::ChatBridge>>>, root: PathBuf, busy: AtomicBool, serial: Mutex<()>, active: Mutex<Option<String>> }
 fn digest(bytes: &[u8])->String { format!("{:x}",Sha256::digest(bytes)) }
 fn root()->PathBuf {
     if let Some(root)=setup::managed_root(){return root;}
@@ -86,14 +87,20 @@ async fn new_conversation(state:tauri::State<'_,Bridge>)->Result<Value,String>{
 }
 #[tauri::command]
 async fn chat(instruction:String,state:tauri::State<'_,Bridge>)->Result<Value,String>{
-    if instruction.trim().is_empty() || instruction.len()>4096 || instruction.contains('\0'){return Err("Please keep the complete request within 4,096 UTF-8 bytes.".into());}
+    if instruction.trim().is_empty() || instruction.len()>chat_bridge::FRAME/2 || instruction.contains('\0'){return Err("Request is empty, contains NUL, or exceeds the local transport safety limit.".into());}
     if state.busy.swap(true,Ordering::SeqCst){return Err("A model request is already running. Please wait for its result.".into());}
     let id=format!("desktop-{}",std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos());
     *state.active.lock().map_err(|e|e.to_string())?=Some(id.clone());
     let root=state.root.clone();
-    let parent=std::process::id().to_string();
+    let session=state.chat.clone();
     let run_id=id.clone();
-    let result=tauri::async_runtime::spawn_blocking(move||cli(&root,&["chat",&run_id,&instruction,&parent])).await.map_err(|e|e.to_string());
+    let result=tauri::async_runtime::spawn_blocking(move||{
+        let mut guard=session.lock().map_err(|e|e.to_string())?;
+        if guard.is_none(){*guard=Some(chat_bridge::ChatBridge::start(&root)?);}
+        let result=guard.as_mut().unwrap().request(&run_id,&instruction);
+        if result.is_err(){*guard=None;}
+        result
+    }).await.map_err(|e|e.to_string());
     let mut active=state.active.lock().map_err(|e|e.to_string())?;
     let cancelled=state.root.join(format!(".runtime/cancel-{id}")).exists();
     *active=None;
@@ -111,14 +118,20 @@ fn cancel_inference(state:tauri::State<'_,Bridge>)->Result<Value,String>{
     Ok(json!({"requested":active.is_some()}))
 }
 #[tauri::command]
-fn inference_status(state:tauri::State<'_,Bridge>)->Result<Value,String>{
-    use std::io::Read;
+fn inference_status(offset:Option<u64>,state:tauri::State<'_,Bridge>)->Result<Value,String>{
+    use std::io::{Read,Seek,SeekFrom};
     let active=state.active.lock().map_err(|e|e.to_string())?;
     let Some(id)=active.as_ref() else{return Ok(json!({"active":false}));};
     let mut bytes=Vec::new();
     let path=state.root.join(format!(".runtime/model-{id}.txt"));
-    if let Ok(file)=fs::File::open(&path){let _=file.take(16384).read_to_end(&mut bytes);}
-    Ok(json!({"active":true,"id":id,"text":String::from_utf8_lossy(&bytes),"phase":if state.root.join(format!(".runtime/cancel-{id}")).exists(){"Stopping"}else if bytes.is_empty(){"Validating / loading model"}else{"Generating"},"memory":memory()}))
+    let mut position=offset.unwrap_or(0);
+    if let Ok(mut file)=fs::File::open(&path){
+        let length=file.metadata().map(|m|m.len()).unwrap_or(0);if position>length{position=0;}
+        let _=file.seek(SeekFrom::Start(position));let _=file.take(65536).read_to_end(&mut bytes);
+        if let Err(error)=std::str::from_utf8(&bytes){if error.error_len().is_none(){bytes.truncate(error.valid_up_to());}}
+    }
+    let next=position+bytes.len() as u64;
+    Ok(json!({"active":true,"id":id,"text":String::from_utf8_lossy(&bytes),"incremental":true,"offset":next,"phase":if state.root.join(format!(".runtime/cancel-{id}")).exists(){"Stopping"}else if next==0{"Validating / loading model"}else{"Generating"},"memory":memory()}))
 }
 #[tauri::command]
 async fn approve_and_run(id:String,expected_digest:String,window:tauri::WebviewWindow,state:tauri::State<'_,Bridge>)->Result<Value,String>{
@@ -296,7 +309,7 @@ fn main(){
         println!("{}",json!({"paired":true,"conversation_bridge":true,"root":runtime_root,"webview":context.config().app.windows[0].data_directory,"title":context.config().app.windows[0].title,"broker":setup::broker(&runtime_root),"integrity":evidence}));
         return;
     }
-    tauri::Builder::default().manage(Bridge{root:root(),busy:AtomicBool::new(false),serial:Mutex::new(()),active:Mutex::new(None)})
+    tauri::Builder::default().manage(Bridge{chat:std::sync::Arc::new(Mutex::new(None)),root:root(),busy:AtomicBool::new(false),serial:Mutex::new(()),active:Mutex::new(None)})
         .setup(|app|{
             let root=app.state::<Bridge>().root.clone();
             setup::initialize(&root).map_err(std::io::Error::other)?;

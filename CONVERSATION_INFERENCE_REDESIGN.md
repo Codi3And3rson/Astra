@@ -1,65 +1,91 @@
-# Conversation / inference redesign
+# Conversation and persistent inference
 
-## Implemented foundation
+## Implemented
 
-Ordinary desktop messages now use `chat`, a distinct conversation-purpose
-inference route. Replies are durable conversation messages, not `create_note`
-proposals. The legacy CLI `infer` remains a note-proposal operation for explicit
-callers, setup validation and compatibility. `plan-tool` cannot request `chat`.
+The desktop now owns one long-lived `chat-session` broker over private stdin/stdout
+pipes. It supervises one capability-free AppContainer worker using the pinned
+llama.cpp b12110 C ABI. There is no HTTP listener or network permission exception.
+The worker retains model weights and its allocated context across turns. Each
+turn clears attention and recurrent state and evaluates the selected prompt anew:
+this is weight reuse, not yet prefix/KV reuse. Switching the enrolled manifest,
+cancellation, worker errors, desktop death, EOF or idle memory pressure releases
+the worker. Held asset handles preserve verification for the resident lifetime.
 
-The conversation prompt requests an appropriately detailed answer rather than
-a concise note. Historical excerpts remain escaped data and are inserted outside
-the system role. Tool planning and its validation are unchanged.
+Conversation still cannot create or execute an action. Explicit note/tool routes
+retain their contracts and approval requirements. The legacy `chat` CLI remains
+available for compatibility fixtures; the desktop uses `chat-session`.
 
-No task is submitted for chat, including after restart recovery. Completion
-journals for chat cannot carry a proposal or attach a proposal ID. The existing
-conversation schema is unchanged; no daily ledger migration is required.
+## Context and generation
 
-Normal cancellation, backend errors and timeouts retain decodable chat partials
-with the actual failure status. Those assistant partials are excluded from later
-context. A killed broker before journal publication still leaves only its raw
-output file; importing such partials safely remains future work. A verified
-generated chat journal recovers once without creating an action.
+The actual pinned tokenizer counts the complete rendered Qwen ChatML prompt.
+Recent original user/assistant messages are rendered with their roles; template
+control delimiters in content are neutralized without changing the archive.
+Whole recent messages are added until their exact rendered token count consumes
+half the space left after the current request. This history-allocation policy
+leaves room for the answer; it is not an output cap. Generation may use every
+remaining context position and stops at EOS or context capacity. Context-full
+answers are visibly partial; there is no hidden context shift or automatic
+continuation. Invalid/failed/cancelled/interrupted replies are excluded from
+future history selection. Explicit continuation across exhausted windows and
+semantic retrieval remain separate future work.
 
-The UI consumes a response envelope, offers Copy, and can open an explicit note
-draft for content that meets the separate note contract. Opening the draft does
-not submit or approve anything. Oversized responses are not silently shortened
-to become notes. Existing proposals remain visible and reviewable.
+Chat no longer uses the legacy 256/512 output-token allowance, 8K context ceiling,
+4KiB note contract, 16KiB response prefix or five-minute generation deadline.
+Sampling remains greedy and non-thinking for a controlled baseline with this
+non-thinking-tuned Huihui derivative. Sampling-quality tuning is not claimed.
 
-## Remaining architecture work
+## Hardware-aware policy
 
-This is the first independently testable increment, not the completed inference
-redesign. The following remain unchanged and must not be described as delivered:
+The GGUF inspector reads native context, attention dimensions and recurrent state.
+FP16 attention cache cost is derived from full-attention layers only. Fixed cost
+includes model bytes, recurrent state and a conservative workspace allowance of
+half the quantized file size. This is an estimate; allocation failures fail closed.
 
-- Per-request completion processes, repeated asset verification and loading.
-- The existing profile, token allowances, context and memory admission rules,
-  input byte limit, deadline, raw output/stream/journal bounds and sampling.
-- Byte-based context selection and JSON historical excerpts instead of native
-  tokenized conversation turns.
-- A zero-exit backend still reports `backend_exit_unknown`; it does not prove
-  natural completion or distinguish token exhaustion from EOS.
-- Source reports remain explicit bounded note proposals.
+Admission uses the smaller of available physical memory and available commit,
+leaving one eighth of OS-visible RAM for other host activity. The remaining cache
+budget determines context, rounded down to backend cache alignment and bounded
+by the model's native window. The job enforces the admitted process-commit limit.
+CPU generation uses half the reported logical processors (at least one).
 
-The next architectural increment is a pinned persistent inference worker with
-structured local IPC, tokenizer/chat-template integration, valid state reuse,
-streamed response artifacts and explicit finish events. It must preserve asset
-locking, AppContainer denial of network and unrelated filesystem access, parent
-lifetime cancellation, crash isolation and the separate approval broker. Context
-and admission policies should then be based on measured hardware/model costs,
-not a new universal numerical target. No network exception or HTTP service is
-introduced by this foundation.
+Live physical/commit availability and free storage are checked while the worker
+loads, tokenizes and generates. Memory or storage pressure stops the request,
+retains available partial output and releases the worker. Idle pressure also
+unloads it. Integrated GPU memory is not counted as separate RAM; this worker
+uses CPU only. There is no thermal or power telemetry claim.
 
-## Verification and release scope
+The 300-second watchdog detects missing worker events, not total generation
+runtime; healthy token/prefill progress renews it. Pipe writes have a separate
+30-second stalled-transport watchdog and responsive cancellation. IPC frames
+remain bounded (16MiB), desktop input is bounded to 8MiB before JSON encoding,
+and individual stream chunks are 64KiB. These protect transport allocation and
+are not output-length targets. Output materialization is also constrained by
+available host memory; the original artifact remains available if loading fails.
 
-`tests/chat_acceptance.py` uses a synthetic backend inside real AppContainer to
-check response/task separation, a response exceeding the note contract, unchanged
-note validation, history placement, partial preservation, context exclusion,
-duplicate rejection, journal crash recovery and approval enforcement. The
-controller regression exercises the desktop's response envelope and explicit
-note-draft gesture. The complete offline pipeline also retains existing history,
-action/security, release-pair and accessibility gates.
+## Storage and display
 
-These tests do not measure model quality, long-context behavior or throughput.
-Generation profiles are unchanged. A candidate build does not promote or replace
-the daily or installed application. The user's existing
-`CONVERSATION_ACCEPTANCE_REPORT.txt` edits are unrelated and must be preserved.
+The broker streams bytes to its own response file, never to a worker-selected
+path. Small hashed completion journals reference the exact response by turn ID
+and checksum. Recovery checks length/hash and preserves raw bytes and original
+messages transactionally, without tasks or schema changes. The desktop consumes
+incremental UTF-8-safe chunks rather than polling a fixed prefix. Transcript pages
+bound aggregate content while retaining whole messages and keyset pagination.
+
+Hard broker termination before journal publication still leaves raw evidence
+without automatically importing an unverifiable partial response. Worker finish
+reasons distinguish EOS, context exhaustion, cancellation and resource/backend
+interruptions. A natural EOS establishes model termination, not factual accuracy.
+
+## Verification
+
+Offline unit/regression coverage includes real AppContainer pipe isolation,
+worker reuse, cancellation during blocked input, EOF/drop cleanup, oversized and
+malformed transport, resource estimation/pressure, ABI sizes, larger artifacts,
+checksum recovery and no task replay. Existing action security and UI gates remain.
+`tests/persistent_inference.py --real` is opt-in real-model acceptance in an isolated
+runtime with copied assets. `--long` checks output beyond the old generation and
+note-size ceilings. Tests never enroll permissions on daily asset directories.
+
+Real-model acceptance is finite: allocating the native window does not establish
+full-window quality, speed or endurance. No promotion is performed by building or
+testing this redesign. The daily application and unrelated acceptance-report edits
+remain unchanged.

@@ -129,7 +129,7 @@ impl History {
     pub fn apply(&mut self, c: &Completion, state: &str, proposal: Option<&str>) -> Result<()> {
         super::id_ok(&c.id)?;
         ensure!(
-            c.version == 1 && c.raw.len() <= 16384,
+            (c.version == 1 && c.raw.len() <= 16384) || (c.version == 2 && c.action == "chat"),
             "invalid completion journal"
         );
         ensure!(c.action != "chat" || (c.proposal.is_none() && proposal.is_none()),
@@ -190,7 +190,10 @@ impl History {
             "SELECT m.seq,m.conversation,m.turn,m.role,m.content,m.model,m.created,coalesce(t.status,'legacy_unverified'),t.error,t.finish_reason,t.proposal_id FROM messages m LEFT JOIN turns t ON t.id=m.turn WHERE m.conversation=?1 AND m.seq<?2 ORDER BY m.seq DESC LIMIT 500"
         };
         let mut q = self.0.prepare(sql)?;
-        let mut messages = q
+        // Bound aggregate page materialization; always return one whole original
+        // so a large response cannot become unreachable through pagination.
+        let mut messages=Vec::new();let mut bytes=0usize;
+        for item in q
             .query_map(params![conversation, cursor], |r| {
                 Ok(MessageView {
                     message: read_message(r)?,
@@ -199,8 +202,11 @@ impl History {
                     finish_reason: r.get(9)?,
                     proposal_id: r.get(10)?,
                 })
-            })?
-            .collect::<rusqlite::Result<Vec<_>>>()?;
+            })? {
+            let item=item?;let size=item.message.content.len();
+            if !messages.is_empty() && bytes.saturating_add(size)>8*1024*1024 {break;}
+            bytes=bytes.saturating_add(size);messages.push(item);
+        }
         if !forward {
             messages.reverse();
         }
@@ -268,6 +274,22 @@ impl History {
             }
         }
         Ok(selected.into_values().collect::<Vec<_>>().join("\n"))
+    }
+    /// Recent whole messages, bounded by caller-provided host memory headroom.
+    /// Backend tokenization makes the final context decision; this is not a token estimate.
+    pub fn recent(&self, conversation:i64, before:i64, byte_budget:usize)->Result<Vec<Message>> {
+        let mut q=self.0.prepare("SELECT seq,conversation,turn,role,content,model,created FROM messages WHERE conversation=?1 AND seq<?2 AND length(CAST(content AS BLOB))<=?3 AND (role='user' OR NOT EXISTS(SELECT 1 FROM turns t WHERE t.id=messages.turn AND t.status IN ('invalid','failed','cancelled','interrupted'))) ORDER BY seq DESC")?;
+        let mut remaining=byte_budget;
+        let mut selected=Vec::new();
+        let rows=q.query_map(params![conversation,before,i64::try_from(byte_budget).unwrap_or(i64::MAX)],read_message)?;
+        for row in rows {
+            let message=row?;
+            let bytes=message.content.len().saturating_add(message.turn.len()).saturating_add(message.role.len())
+                .saturating_add(message.model.as_ref().map_or(0,String::len)).saturating_add(std::mem::size_of::<Message>());
+            if bytes>remaining {break;}
+            remaining-=bytes;selected.push(message);
+        }
+        selected.reverse();Ok(selected)
     }
     pub fn sequence(&self, turn: &str) -> Result<i64> {
         Ok(self.0.query_row(
@@ -344,6 +366,77 @@ impl Completion {
     }
 }
 
+/// Small broker-owned journal referring to immutable response bytes by turn ID.
+/// The worker cannot choose paths or write this journal.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ChatArtifact {
+    pub id:String,
+    pub conversation:i64,
+    pub request_sha256:String,
+    pub model:String,
+    pub status:String,
+    pub finish_reason:String,
+    pub bytes:u64,
+    pub sha256:String,
+    pub prompt_tokens:u64,
+    pub generated_tokens:u64,
+    pub context:u32,
+}
+impl ChatArtifact {
+    fn validate(&self)->Result<()> {
+        super::id_ok(&self.id)?;
+        let digest=|s:&str|s.len()==64&&s.bytes().all(|b|b.is_ascii_hexdigit());
+        ensure!(self.conversation>0 && digest(&self.request_sha256) && digest(&self.sha256),"Invalid chat artifact identity");
+        ensure!(!self.model.is_empty() && self.model.len()<=128 && !self.model.contains('\0'),"Invalid chat artifact model");
+        ensure!(matches!(self.status.as_str(),"completed"|"interrupted"|"failed"|"cancelled"),"Invalid chat artifact status");
+        ensure!(!self.finish_reason.is_empty()&&self.finish_reason.len()<=128&&!self.finish_reason.contains('\0'),"Invalid chat artifact finish reason");
+        ensure!(self.context>0 && self.prompt_tokens<=self.context as u64 && self.generated_tokens<=(self.context as u64).saturating_sub(self.prompt_tokens),"Invalid chat artifact token accounting");
+        ensure!(self.status!="completed" || self.bytes>0,"Completed chat artifact is empty");
+        Ok(())
+    }
+    pub fn publish(&self,root:&Path)->Result<()> {
+        use std::io::Write;
+        self.validate()?;
+        let payload=serde_json::to_vec(self)?;
+        let envelope=serde_json::json!({"chat_artifact":self,"sha256":super::hash(&payload)});
+        let bytes=serde_json::to_vec(&envelope)?;
+        ensure!(bytes.len()<=65536,"Chat artifact metadata exceeds parser bound");
+        let temporary=root.join(format!("turn-{}-completion.tmp",self.id));
+        let destination=root.join(format!("turn-{}-completion.json",self.id));
+        ensure!(!destination.exists(),"Completion journal already exists");
+        let mut f=std::fs::OpenOptions::new().write(true).create_new(true).open(&temporary)?;
+        f.write_all(&bytes)?;f.sync_all()?;drop(f);
+        std::fs::rename(temporary,&destination)?;
+        std::fs::OpenOptions::new().write(true).open(destination)?.sync_all()?;
+        Ok(())
+    }
+    pub fn apply(&self,root:&Path,history:&mut History)->Result<()> {
+        use std::io::Read;
+        use std::os::windows::fs::OpenOptionsExt;
+        use windows_sys::Win32::{Storage::FileSystem::FILE_SHARE_READ,System::SystemInformation::{GlobalMemoryStatusEx,MEMORYSTATUSEX}};
+        self.validate()?;
+        let mut memory:MEMORYSTATUSEX=unsafe{std::mem::zeroed()};memory.dwLength=std::mem::size_of::<MEMORYSTATUSEX>() as u32;
+        ensure!(unsafe{GlobalMemoryStatusEx(&mut memory)}!=0,"Cannot check response materialization memory");
+        // Account for raw bytes, decoded text, JSON/UI and SQLite transient copies.
+        let allowance=memory.ullAvailPhys.min(memory.ullAvailPageFile)/8;
+        ensure!(self.bytes<=allowance,"Insufficient host memory to load response artifact; original file retained");
+        let path=root.join(format!("model-{}.txt",self.id));
+        ensure!(!std::fs::symlink_metadata(&path)?.file_type().is_symlink(),"Chat artifact cannot be a symbolic link");
+        let mut file=std::fs::OpenOptions::new().read(true).share_mode(FILE_SHARE_READ).open(&path)?;
+        ensure!(file.metadata()?.len()==self.bytes,"Chat artifact byte length mismatch");
+        let count=usize::try_from(self.bytes).map_err(|_|anyhow::anyhow!("Response exceeds address space"))?;
+        let mut raw=Vec::new();raw.try_reserve_exact(count)?;
+        file.read_to_end(&mut raw)?;
+        ensure!(raw.len()==count && super::hash(&raw)==self.sha256,"Chat artifact hash mismatch");
+        let content=if raw.is_empty(){None}else{Some(String::from_utf8_lossy(&raw).into_owned())};
+        let completion=Completion{version:2,id:self.id.clone(),conversation:self.conversation,action:"chat".into(),
+            request_sha256:self.request_sha256.clone(),model:self.model.clone(),status:self.status.clone(),error:None,
+            finish_reason:self.finish_reason.clone(),raw,raw_complete:true,content,proposal:None};
+        history.apply(&completion,&self.status,None)
+    }
+}
+
 /// Caller owns operation.lock. Recovery never generates, proposes, approves or runs tasks.
 pub fn recover_locked(rt: &super::Runtime) -> Result<()> {
     let mut h = History::open(&rt.root)?;
@@ -365,6 +458,13 @@ pub fn recover_locked(rt: &super::Runtime) -> Result<()> {
                     "completion journal too large"
                 );
                 let envelope: serde_json::Value = serde_json::from_slice(&std::fs::read(path)?)?;
+                if let Some(value)=envelope.get("chat_artifact") {
+                    let artifact:ChatArtifact=serde_json::from_value(value.clone())?;
+                    ensure!(artifact.id==id,"Chat artifact journal turn mismatch");
+                    ensure!(envelope["sha256"].as_str()==Some(super::hash(serde_json::to_vec(&artifact)?).as_str()),"Chat artifact journal checksum mismatch");
+                    artifact.apply(&rt.root,&mut h)?;
+                    return Ok(());
+                }
                 let c: Completion = serde_json::from_value(envelope["completion"].clone())?;
                 ensure!(
                     envelope["sha256"].as_str()
@@ -443,6 +543,18 @@ mod tests {
         std::fs::create_dir(&root).unwrap();
         let h = History::open(&root).unwrap();
         (root, h)
+    }
+    #[test]
+    fn large_pages_preserve_whole_messages_and_keyset_order() {
+        let (root,h)=fixture();let c=h.current().unwrap();
+        for i in 0..6 {h.append(c,&format!("large-{i}"),"assistant",&"x".repeat(3*1024*1024),Some("fixture")).unwrap();}
+        let latest=h.page(c,i64::MAX,false).unwrap();
+        assert_eq!(latest["messages"].as_array().unwrap().len(),2);
+        let earlier=h.page(c,latest["oldest_seq"].as_i64().unwrap(),false).unwrap();
+        assert_eq!(earlier["messages"].as_array().unwrap().len(),2);
+        assert!(earlier["messages"][1]["seq"].as_i64().unwrap()<latest["oldest_seq"].as_i64().unwrap());
+        assert_eq!(latest["messages"][0]["content"].as_str().unwrap().len(),3*1024*1024);
+        drop(h);std::fs::remove_dir_all(root).unwrap();
     }
     #[test]
     fn restart_model_change_and_immutable_originals() {
@@ -551,6 +663,58 @@ mod tests {
         let entry=h.list().unwrap().into_iter().find(|v|v["id"]==c).unwrap();
         assert_eq!(entry["label"],"Zebra project recognizable opening");
         assert_eq!(serde_json::to_string(&originals).unwrap(),serde_json::to_string(&h.messages(c,0,500).unwrap()).unwrap());
+        drop(h);std::fs::remove_dir_all(root).unwrap();
+    }
+
+    fn artifact(root:&Path,h:&mut History,id:&str,bytes:&[u8])->ChatArtifact {
+        let conversation=h.accept(id,"chat","Original request").unwrap();
+        std::fs::write(root.join(format!("model-{id}.txt")),bytes).unwrap();
+        ChatArtifact{id:id.into(),conversation,request_sha256:crate::hash("Original request"),model:"fixture".into(),
+            status:"completed".into(),finish_reason:"eos".into(),bytes:bytes.len() as u64,sha256:crate::hash(bytes),
+            prompt_tokens:10,generated_tokens:20,context:128}
+    }
+    #[test]
+    fn large_artifact_recovery_is_idempotent_and_has_no_action() {
+        let (root,mut h)=fixture();let bytes="A long answer café\n".repeat(2000).into_bytes();
+        let a=artifact(&root,&mut h,"large-chat",&bytes);a.publish(&root).unwrap();
+        assert!(std::fs::metadata(root.join("turn-large-chat-completion.json")).unwrap().len()<4096);
+        drop(h);
+        let db=Connection::open_in_memory().unwrap();db.execute_batch("CREATE TABLE tasks(id TEXT)").unwrap();
+        let rt=crate::Runtime{root:root.clone(),profile_name:"artifact-test".into(),db,_locks:vec![]};
+        recover_locked(&rt).unwrap();recover_locked(&rt).unwrap();
+        let h=History::open(&root).unwrap();let rows=h.messages(a.conversation,0,500).unwrap();
+        assert_eq!(rows.len(),2);assert_eq!(rows[1].content.as_bytes(),bytes);
+        assert_eq!(h.status("large-chat").unwrap(),"completed");
+        let proposal:Option<String>=h.0.query_row("SELECT proposal_id FROM turns WHERE id='large-chat'",[],|r|r.get(0)).unwrap();assert!(proposal.is_none());
+        assert_eq!(rt.db.query_row("SELECT count(*) FROM tasks",[],|r|r.get::<_,i64>(0)).unwrap(),0);
+        drop(h);drop(rt);std::fs::remove_dir_all(root).unwrap();
+    }
+    #[test]
+    fn artifact_integrity_failure_does_not_publish_assistant() {
+        let (root,mut h)=fixture();let mut a=artifact(&root,&mut h,"bad-chat",b"Original bytes");
+        a.sha256="0".repeat(64);assert!(a.apply(&root,&mut h).is_err());
+        assert_eq!(h.messages(a.conversation,0,500).unwrap().len(),1);
+        a.sha256=crate::hash(b"Original bytes");a.bytes+=1;assert!(a.apply(&root,&mut h).is_err());
+        a.bytes-=1;a.generated_tokens=129;assert!(a.apply(&root,&mut h).is_err());
+        drop(h);std::fs::remove_dir_all(root).unwrap();
+    }
+    #[test]
+    fn partial_utf8_artifact_retains_exact_raw_and_stays_out_of_context() {
+        let (root,mut h)=fixture();let bytes=b"partial \xf0\x9f";
+        let mut a=artifact(&root,&mut h,"partial-chat",bytes);a.status="interrupted".into();a.finish_reason="memory_pressure".into();
+        a.apply(&root,&mut h).unwrap();
+        assert_eq!(h.messages(a.conversation,0,500).unwrap()[1].content,String::from_utf8_lossy(bytes));
+        let raw:Vec<u8>=h.0.query_row("SELECT raw FROM response_artifacts WHERE turn='partial-chat'",[],|r|r.get(0)).unwrap();assert_eq!(raw,bytes);
+        let recent=h.recent(a.conversation,i64::MAX,10000).unwrap();assert_eq!(recent.len(),1);assert_eq!(recent[0].role,"user");
+        drop(h);std::fs::remove_dir_all(root).unwrap();
+    }
+    #[test]
+    fn recent_history_uses_memory_budget_not_twelve_message_limit() {
+        let (root,mut h)=fixture();let conversation=h.current().unwrap();
+        for n in 0..30 {h.append(conversation,&format!("recent-{n}"),"user","whole original",None).unwrap();}
+        let recent=h.recent(conversation,i64::MAX,10000).unwrap();assert_eq!(recent.len(),30);assert!(recent.windows(2).all(|w|w[0].seq<w[1].seq));
+        assert!(h.recent(conversation,i64::MAX,1).unwrap().is_empty());
+        let other=h.new_conversation().unwrap();assert!(h.recent(other,i64::MAX,10000).unwrap().is_empty());
         drop(h);std::fs::remove_dir_all(root).unwrap();
     }
 

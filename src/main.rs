@@ -1,4 +1,5 @@
 mod conversation;
+mod inference_resources;
 mod intelligence;
 mod image_architecture;
 mod desktop_records;
@@ -770,6 +771,7 @@ fn run() -> Result<()> {
         "check-isolation" => isolation_check(&rt)?,
         "configure-model" => model::configure(&rt, Path::new(arg(&args, 3)?))?,
         "cleanup-profiles" => model::cleanup(&rt)?,
+        "chat-session" => model::serve_chat(&mut rt,args.get(3).map(|p|p.parse()).transpose()?)?,
         "chat" => model::chat(&mut rt, arg(&args, 3)?, arg(&args, 4)?, args.get(5).map(|p|p.parse()).transpose()?)?,
         "infer" => model::infer(&mut rt, arg(&args, 3)?, arg(&args, 4)?, args.get(5).map(|p|p.parse()).transpose()?)?,
         _ => bail!("unknown command"),

@@ -1,3 +1,5 @@
+#[path="../llama_worker.rs"]
+mod llama_worker;
 use anyhow::{Result, bail, ensure};
 use std::{
     fs::{File, OpenOptions},
@@ -32,6 +34,7 @@ fn run() -> Result<()> {
     }
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.first().map(String::as_str) {
+        Some("worker-inference") => llama_worker::run(&args[1..])?,
         Some("worker-image-probe") => {
             ensure!(args.len()==4,"image probe arguments");
             let directory_visible=std::fs::metadata(std::path::Path::new(&args[1]).parent().unwrap()).is_ok();

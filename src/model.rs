@@ -1,4 +1,7 @@
-//! A pinned local completion process: input becomes a proposal, never a grant.
+#[path="persistent_inference.rs"]
+mod persistent;
+pub use persistent::serve_chat;
+// A pinned local completion process: input becomes a proposal, never a grant.
 use super::*;
 use std::os::windows::fs::MetadataExt;
 use std::{io::Read, os::windows::fs::OpenOptionsExt};

@@ -25,6 +25,10 @@ fn check(ok: i32, op: &str) -> Result<()> {
     }
     Ok(())
 }
+#[path = "sandbox_session.rs"]
+mod persistent;
+pub use persistent::Session;
+
 struct Handle(HANDLE);
 impl Drop for Handle {
     fn drop(&mut self) {
