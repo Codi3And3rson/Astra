@@ -20,6 +20,7 @@ import time
 P = Path(__file__).resolve().parents[1]
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument('--real', action='store_true')
+parser.add_argument('--prose-check', action='store_true', help='Measure ordinary long-form prose and its follow-up cache behavior before length stages')
 parser.add_argument('--cold-long-replay', action='store_true', help='Replay the first >8K prompt follow-up after a broker restart to compare cold and warm decoding')
 parser.add_argument('--broker', type=Path, default=P / 'target/debug/adaptive-runtime.exe')
 parser.add_argument('--evidence', type=Path, default=P / '.checkpoints' / ('prefix-endurance-' + str(time.time_ns())))
@@ -66,7 +67,7 @@ no_window = 0x08000000
 
 def persist():
     document = dict(classification='real pinned Huihui 4B; isolated AppContainer; finite prefix/long-context measurements, not maximum-capacity certification',
-                    broker=str(exe), levels=levels, repeats=args.repeats, cold_long_replay=args.cold_long_replay, test_deadline_seconds=args.seconds,
+                    broker=str(exe), levels=levels, repeats=args.repeats, cold_long_replay=args.cold_long_replay, prose_check=args.prose_check, test_deadline_seconds=args.seconds,
                     checks=checks, measurements=measurements)
     temporary = root / 'results.tmp'
     temporary.write_text(json.dumps(document, indent=2), encoding='utf-8')
@@ -195,6 +196,25 @@ try:
     assert cache(b2)==0 and b2['prompt_sha256']==a2['prompt_sha256'] and b2['prompt_tokens']==a2['prompt_tokens']
     assert b2_text==a2_text, 'Simple greedy cold/warm outputs diverged; inspect numerical/backend differences'
     record('cold replay matches identical warm prompt and simple response; scope isolation and EOF cleanup',cold=b2,warm=a2)
+
+    if args.prose_check:
+        call('conversation-new')
+        prose,prose_text=session.ask('prose-initial',
+            'Write 20 distinct practical tips for learning programming. Number the tips. Give two complete sentences for each tip, with a concrete explanation or example. Cover all 20 tips and finish naturally.')
+        assert cache(prose)==0
+        synthesis,synthesis_text=session.ask('prose-follow',
+            'Refer to the programming tips you just gave. Briefly synthesize the three most important themes and explain how they fit together.')
+        reused=cache(synthesis)
+        assert synthesis['worker_pid']==prose['worker_pid']
+        hit_rate=reused/synthesis['prompt_tokens'] if synthesis['prompt_tokens'] else 0.0
+        observation=dict(initial_generated_tokens=prose['generated_tokens'],initial_response_bytes=len(prose_text.encode()),
+            followup_generated_tokens=synthesis['generated_tokens'],followup_response_bytes=len(synthesis_text.encode()),
+            cache_status=synthesis['cache']['status'],reused_tokens=reused,prompt_tokens=synthesis['prompt_tokens'],
+            token_hit_rate=hit_rate,cache_reused=reused>0,
+            interpretation='Exact-prefix reuse measurement; a reset is safe fallback, not evidence of corrupted state. Tip completeness and prose quality are not automatically graded.')
+        measurements[-1]['prose_cache_observation']=observation
+        persist()
+        record('ordinary long-form prose and follow-up have valid cache accounting',initial=prose,followup=synthesis,**observation)
 
     replay_completed=False
     follow_request='Repeat the three codes from the record as the same JSON object only.'
