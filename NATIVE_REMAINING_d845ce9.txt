@@ -1,0 +1,63 @@
+Native remaining acceptance - d845ce94dfc5-1795209114765623500
+Date: 2026-11-20
+Result: requested cancellation, interrupted-generation recovery, and archive paging PASS.
+
+Scope: real packaged Windows Tauri/WebView desktop controlled with @oai/sky,
+real configured Huihui 4B backend; isolated acceptance profile only:
+C:\Users\Andersons\AstraLocal\acceptance\d845ce94dfc5-1795209114765623500
+No source changes, promotion, installed application rebuild, daily-data writes,
+semantic memory, context expansion, or limit changes.
+
+PASS cancellation: new conversation 3, native composer and Stop Generation.
+Turn desktop-1795226185418294700 durably cancelled, one exact user original,
+zero assistant rows, no proposal. Native UI displayed Generation cancelled.
+161 bytes of partial output retained in response_artifacts with verified SHA256.
+State remained cancelled across subsequent application restarts.
+
+PASS crash recovery: new conversation 4, native composer, real inference active.
+Forcibly killed candidate broker PID 9756 (exact acceptance root and infer command)
+and candidate desktop PID 3596, then launched same packaged candidate.
+Native Command Center reopened selected conversation and displayed Generation
+interrupted with original request. Turn desktop-1795226215740263200 became
+interrupted, one user original, zero assistant rows, no proposal. No partial
+artifact existed for this crash window; no completion or replay was fabricated.
+This tests abrupt mid-generation process termination, not power loss or every
+possible journal/commit interruption window.
+
+PASS archive paging: separate synthetic conversation 5 seeded with 501 ordered
+user/assistant pairs (1002 original messages, labelled TEST DATA ARCHIVE).
+Native initial page began at pair 0251; first Load earlier began at 0001;
+second Load earlier retrieved pair 0000 and removed the earlier-page button.
+Scrolled to and visually verified oldest user and assistant content and roles.
+SQL verified all 1002 originals in exact pair/content/role order without gaps
+or duplicates. UI automation text truncates large documents, so this is native
+page-boundary/oldest-access evidence plus complete SQL validation, not a count
+of all rendered DOM nodes or a performance benchmark at arbitrary archive sizes.
+
+PASS preservation: all seven pre-test original message rows compare identically
+to remaining-native/baseline.json. Final total 1011 = 7 originals + 2 accepted
+requests + 1002 fixture messages. SQLite integrity_check ok. All stored artifact
+SHA256 values verified. Packaged release manifest verified unchanged.
+Native application closed normally after tests. User-modified
+CONVERSATION_ACCEPTANCE_REPORT.txt preserved. No task approval was performed.
+
+Evidence in acceptance profile remaining-native directory:
+baseline.json; cancel-ui.json; crash-ui.json; after-crash.json;
+archive.json; page-initial.json; page-earlier.json; page-oldest.json;
+page-oldest-top.json; final-verification.json.
+
+Relevant implementation locations (implementation references, not test substitutes):
+src/conversation.rs:101 acceptance/original transaction;
+src/conversation.rs:356 completion journal recovery;
+src/conversation.rs:416 interrupted/cancelled recovery;
+src/conversation.rs:422 idle recovery entry;
+desktop/src/main.rs:72 native conversation bridge and earlier-page route;
+desktop/src/main.rs:98 cancellation result;
+desktop/frontend/app.js:28 earlier-page retrieval;
+desktop/frontend/app.js:36 ordered role-aware history/status rendering.
+
+Remaining limitations: finite native fixture of 1002 messages; abrupt process
+crash rather than machine power loss; other failure windows retain their prior
+offline regression scope. Prior full native model/title/reopening evidence is in
+NATIVE_FULL_d845ce9.txt; offline gates were not rerun in this source-unchanged
+native-only continuation. These requested native gates have no observed failures.
