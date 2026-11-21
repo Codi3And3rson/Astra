@@ -1,0 +1,46 @@
+Native acceptance — candidate d845ce94dfc5-1795209114765623500
+Date: 2026-11-20
+Result: Requested native model/title/restart/reopening checks PASS.
+
+Actual packaged Windows Tauri/WebView application, operated with @oai/sky.
+No mocked IPC, headless browser, synthetic completion backend, source changes,
+promotion, or limit changes. All activity used the isolated acceptance profile:
+C:\Users\Andersons\AstraLocal\acceptance\d845ce94dfc5-1795209114765623500
+
+PASS: Real pinned Huihui 4B enrollment through native Settings, including the
+app's real isolation/checksum/generation validation. A native composer request
+introduced INDIGO-926 and produced a stored 4B response.
+PASS: Real pinned Qwen3.5 9B enrollment through native Settings with actual
+validation generation. Closed and relaunched the native application; 9B persisted.
+PASS: Reopened ZEBRA through native Conversations. Requested the remembered
+codename without repeating it; actual 9B response was INDIGO-926.
+PASS: Native Settings switched back to real 4B and validated it. A second full
+native close/relaunch retained 4B, history and original conversation selection.
+PASS: Reopened OTHER and ZEBRA through the native chooser after the round trip.
+Titles remained OTHER recognizable thread and ZEBRA recognizable opening project,
+despite the alphabetically earlier AAAA messages and new assistant responses.
+PASS: All three pre-existing original rows remained identical. All seven final
+rows matched the pre-second-restart snapshot; raw artifact hashes and SQLite
+integrity_check passed. Candidate release hashes verified unchanged.
+PASS: Every task remains proposed, approval expiry zero, receipt absent. The 4B
+model's phrase 'Full native test executed' is untrusted generated wording, not an
+application result or evidence of execution.
+
+Model history profiles were identical across both models and the return to 4B:
+context=8192, threads=8, max_tokens=256, gpu_layers=0, memory_mib=12288,
+deadline_seconds=300, qwen35=true. Only the existing supported-model defaults were
+used. Model assets were private test copies; originals and daily data were not
+modified. The user-edited prior report was not changed by this task.
+
+Evidence: acceptance profile's full-native directory contains baseline.json,
+before-restart.json, chooser-9b.json, recall-9b.json, switchback.json,
+pre-restart-2.json, chooser-final.json, reopened-other.json,
+reopened-zebra-final.json and final.json. Native launcher recover logs and actual
+model output/receipt files remain in the same isolated acceptance profile.
+
+Scope limits: This is agent-operated functional native acceptance, not unaided
+human usability or screen-reader certification. Approval dialogs, native crash/
+power-loss, cancellation and large-archive paging were not repeated in this run;
+their earlier evidence retains its own candidate/scope. No claim that every app
+feature was re-certified is made. Semantic finish reason remains unknown and the
+UI labels completeness unverified. No promotion occurred; isolated app closed.
