@@ -29,7 +29,7 @@ const context = vm.createContext({resetImageConversation:()=>{},imagesWorkspace:
   }if(name==='propose'){if(failPropose)throw Error('Fixture save failure');return {proposal:{id:'new-draft'}};}
   if(name==='manage_records')return {affected:[]};
   if(name==='search_memory')return [{task:'older-note',content:'An older matching note',source:'fixture'}];
-  if(name==='infer')return new Promise(resolve=>inferenceResolve=resolve);
+  if(name==='chat')return new Promise(resolve=>inferenceResolve=resolve);
   if(name==='cancel_inference')return {requested:true};
   throw Error('Unexpected mutation');}
 });
@@ -262,3 +262,30 @@ assert(!transcript.includes('<script>bad()</script>'));
 assert(!transcript.includes('Intelligence,<br>on your terms.'));
 assert(transcript.includes('data-action="conversations"'));
 console.log('PASS: broker transcript renders chronologically after restart without browser session prompts; content escaped.');
+
+// Ordinary answers never assume a task exists or create approval/session records.
+context.invoke=async(name,args)=>{
+ calls.push({name,args});
+ if(name==='chat')return new Promise(resolve=>inferenceResolve=resolve);
+ if(name==='snapshot')return snapshot;
+ throw Error('Unexpected call: '+name);
+};
+calls=[];s.view='command';s.draft='Explain the tradeoffs';
+const chatPending=vm.runInContext('send()',context);
+assert.equal(calls[0].name,'chat');
+snapshot.conversation={conversation:1,messages:[{seq:1,turn:'chat-one',role:'user',content:s.draft,status:'completed'},{seq:2,turn:'chat-one',role:'assistant',content:'A detailed answer',status:'completed',finish_reason:'backend_exit_unknown'}]};
+inferenceResolve({response:{id:'chat-one',conversation:1,status:'completed',finish_reason:'backend_exit_unknown'}});
+await chatPending;
+assert.equal(s.selected,null);assert.equal(s.draft,'');assert.equal(s.busy,false);
+assert.deepEqual(calls.map(c=>c.name),['chat','snapshot','snapshot']);
+assert.match(element('#app').innerHTML,/A detailed answer/);
+assert.match(element('#app').innerHTML,/Write note from response/);
+assert.doesNotMatch(element('#app').innerHTML,/Review proposal/);
+calls=[];
+await handlers.click({target:{closest:()=>({dataset:{action:'draft-message',seq:'2'}})}});
+assert.match([...elements.values()].map(e=>e.innerHTML).join(''),/Write a note draft/);
+assert(!calls.some(c=>['propose','approve_and_run','infer','chat'].includes(c.name)));
+snapshot.conversation.messages[1].content='L'.repeat(4200);vm.runInContext('render()',context);
+assert.match(element('#app').innerHTML,/LLLLLLLL/);
+assert.doesNotMatch(element('#app').innerHTML,/Write note from response/);
+console.log('PASS: chat returns a response without creating a task; note conversion is explicit and retains note limits.');

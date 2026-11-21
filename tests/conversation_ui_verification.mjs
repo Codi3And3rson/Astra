@@ -62,7 +62,7 @@ try{
  check('backend stop reason unknown does not imply semantic completeness');
  await page.evaluate(axe);const audit=await page.evaluate(async()=>await axe.run(document,{runOnly:{type:'tag',values:['wcag2a','wcag2aa','wcag21aa']}}));
  check('populated conversation accessibility audit',audit.violations.length?'FAIL':'PASS',{violations:audit.violations.map(v=>({id:v.id,impact:v.impact,targets:v.nodes.map(n=>n.target)})),incomplete:audit.incomplete.map(v=>v.id)});
- assert(!calls.some(c=>['approve_and_run','infer','tool_propose','propose'].includes(c.name)));check('transcript browsing/reopening issues no approval, execution or inference');
+ assert(!calls.some(c=>['approve_and_run','infer','chat','tool_propose','propose'].includes(c.name)));check('transcript browsing/reopening issues no approval, execution or inference');
  assert.equal(errors.length,0);
 }finally{
  await page.screenshot({path:path.join(evidence,'frontend-final.png')});

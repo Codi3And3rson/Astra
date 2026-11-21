@@ -85,7 +85,7 @@ async fn new_conversation(state:tauri::State<'_,Bridge>)->Result<Value,String>{
     tauri::async_runtime::spawn_blocking(move||cli(&root,&["conversation-new"])).await.map_err(|e|e.to_string())?
 }
 #[tauri::command]
-async fn infer(instruction:String,state:tauri::State<'_,Bridge>)->Result<Value,String>{
+async fn chat(instruction:String,state:tauri::State<'_,Bridge>)->Result<Value,String>{
     if instruction.trim().is_empty() || instruction.len()>4096 || instruction.contains('\0'){return Err("Please keep the complete request within 4,096 UTF-8 bytes.".into());}
     if state.busy.swap(true,Ordering::SeqCst){return Err("A model request is already running. Please wait for its result.".into());}
     let id=format!("desktop-{}",std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos());
@@ -93,7 +93,7 @@ async fn infer(instruction:String,state:tauri::State<'_,Bridge>)->Result<Value,S
     let root=state.root.clone();
     let parent=std::process::id().to_string();
     let run_id=id.clone();
-    let result=tauri::async_runtime::spawn_blocking(move||cli(&root,&["infer",&run_id,&instruction,&parent])).await.map_err(|e|e.to_string());
+    let result=tauri::async_runtime::spawn_blocking(move||cli(&root,&["chat",&run_id,&instruction,&parent])).await.map_err(|e|e.to_string());
     let mut active=state.active.lock().map_err(|e|e.to_string())?;
     let cancelled=state.root.join(format!(".runtime/cancel-{id}")).exists();
     *active=None;
@@ -312,7 +312,7 @@ fn main(){
                 std::thread::spawn(move||{while app.state::<Bridge>().busy.load(Ordering::SeqCst){std::thread::sleep(std::time::Duration::from_millis(50));}app.exit(0);});
             }
         }})
-        .invoke_handler(tauri::generate_handler![image_bridge::pick_image_model,image_bridge::import_image_model,image_bridge::image_request,image_bridge::image_upload,image_bridge::image_progress,manage_records,desktop_exit,desktop_fullscreen,save_ui_drafts,load_ui_drafts,snapshot,conversation_request,new_conversation,infer,propose,tool_propose,plan_tool,source_report,routine_control,credential_set,propose_terminal,cancel_terminal,search_memory,approve_and_run,revoke,cancel_inference,inference_status,select_model,pick_model])
+        .invoke_handler(tauri::generate_handler![image_bridge::pick_image_model,image_bridge::import_image_model,image_bridge::image_request,image_bridge::image_upload,image_bridge::image_progress,manage_records,desktop_exit,desktop_fullscreen,save_ui_drafts,load_ui_drafts,snapshot,conversation_request,new_conversation,chat,propose,tool_propose,plan_tool,source_report,routine_control,credential_set,propose_terminal,cancel_terminal,search_memory,approve_and_run,revoke,cancel_inference,inference_status,select_model,pick_model])
         .run(context).expect("Unable to open Adaptive desktop");
 }
 

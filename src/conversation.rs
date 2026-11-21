@@ -132,6 +132,8 @@ impl History {
             c.version == 1 && c.raw.len() <= 16384,
             "invalid completion journal"
         );
+        ensure!(c.action != "chat" || (c.proposal.is_none() && proposal.is_none()),
+            "Conversation completion cannot carry action authority");
         let tx = self
             .0
             .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
@@ -388,7 +390,7 @@ pub fn recover_locked(rt: &super::Runtime) -> Result<()> {
                     None
                 };
                 let status = if c.status == "generated" {
-                    if proposal.is_some() {
+                    if proposal.is_some() || c.action == "chat" {
                         "completed"
                     } else if rt.root.join(format!("cancel-{id}")).exists() {
                         "cancelled"

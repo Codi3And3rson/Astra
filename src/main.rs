@@ -545,7 +545,7 @@ fn run() -> Result<()> {
     );
     if args.is_empty() || args[0] == "help" {
         println!(
-            "adaptive-runtime --root PATH COMMAND\ninit | propose ID CONTENT | import PROPOSAL.json | approve ID [TTL_SECONDS] | revoke ID | run ID | status [ID] | recover | recall QUERY | events | check-isolation | configure-model MANIFEST | infer ID INSTRUCTION\nActions: create_note and terminal. capabilities | terminal-propose ID JSON | cancel-task ID. approve is the trusted local-owner action; model proposals never approve themselves."
+            "adaptive-runtime --root PATH COMMAND\ninit | propose ID CONTENT | import PROPOSAL.json | approve ID [TTL_SECONDS] | revoke ID | run ID | status [ID] | recover | recall QUERY | events | check-isolation | configure-model MANIFEST | chat ID INSTRUCTION | infer ID INSTRUCTION (note proposal)\nActions: create_note and terminal. capabilities | terminal-propose ID JSON | cancel-task ID. approve is the trusted local-owner action; model proposals never approve themselves."
         );
         return Ok(());
     }
@@ -770,6 +770,7 @@ fn run() -> Result<()> {
         "check-isolation" => isolation_check(&rt)?,
         "configure-model" => model::configure(&rt, Path::new(arg(&args, 3)?))?,
         "cleanup-profiles" => model::cleanup(&rt)?,
+        "chat" => model::chat(&mut rt, arg(&args, 3)?, arg(&args, 4)?, args.get(5).map(|p|p.parse()).transpose()?)?,
         "infer" => model::infer(&mut rt, arg(&args, 3)?, arg(&args, 4)?, args.get(5).map(|p|p.parse()).transpose()?)?,
         _ => bail!("unknown command"),
     }
