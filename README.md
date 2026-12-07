@@ -2,6 +2,12 @@
 
 **The eight-capability MVP is incomplete.** The new [0.3.0 development candidate](ASTRA_0_3_CANDIDATE.md) implements all eight capability adapters and has additional software acceptance evidence. It has not replaced the installed preview. See [the current capability audit](ASTRA_CAPABILITY_AUDIT.md) for implementation scope, verification and remaining work. References below to earlier MVP checkpoints describe the historical notes-only scope.
 
+## Screenshots
+
+![Astra Command Center showing the local workspace, note composer, and runtime panel](docs/screenshots/command-center.png)
+
+*The Astra 0.3.0 Windows development build in a fresh demo profile, before model setup.*
+
 ## First-time setup on Windows
 
 **A Git clone does not include the app installer or model weights.** The 0.2.2 preview is for Windows 11 x64. No installer is currently published in [GitHub Releases](https://github.com/Codi3And3rson/Astra/releases). If you are building from source, start with the [build and packaging notes](ASTRA_RELEASE.md#build-and-reproduce) and the [desktop build notes](DESKTOP.md#build-and-check). The older examples below assume an already configured development workstation.
