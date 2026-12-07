@@ -2,7 +2,17 @@
 
 **The eight-capability MVP is incomplete.** The new [0.3.0 development candidate](ASTRA_0_3_CANDIDATE.md) implements all eight capability adapters and has additional software acceptance evidence. It has not replaced the installed preview. See [the current capability audit](ASTRA_CAPABILITY_AUDIT.md) for implementation scope, verification and remaining work. References below to earlier MVP checkpoints describe the historical notes-only scope.
 
-Install [Astra 0.2.2](dist/Astra-0.2.2-x64.msi) and launch it from the Start menu. See [release guide and verification status](ASTRA_RELEASE.md) for local model selection, cancellation, installer lifecycle, dependencies, and measured CPU/Vulkan results. Qwen3.5-9B Q4_K_M is now the primary CPU model; the earlier Qwen2.5 model remains available for explicit rollback.
+## First-time setup on Windows
+
+**A Git clone does not include the app installer or model weights.** The 0.2.2 preview is for Windows 11 x64. No installer is currently published in [GitHub Releases](https://github.com/Codi3And3rson/Astra/releases). If you are building from source, start with the [build and packaging notes](ASTRA_RELEASE.md#build-and-reproduce) and the [desktop build notes](DESKTOP.md#build-and-check). The older examples below assume an already configured development workstation.
+
+### Set up the local model (Astra 0.2.2 preview)
+
+1. Once the preview is installed, open **Astra** from the Windows Start menu.
+2. Download [`Qwen3.5-9B-Q4_K_M.gguf`](https://huggingface.co/unsloth/Qwen3.5-9B-GGUF/blob/3885219b6810b007914f3a7950a8d1b469d598a5/Qwen3.5-9B-Q4_K_M.gguf) (about 5.7 GB). Save it in a permanent local folder outside the repository.
+3. In Astra, open **Settings → Browse…**, choose the downloaded file, then select **Verify and use local model**. The preview checks the file and runs a short validation before activating it; it does not download models automatically.
+
+The download is a one-time step. Inference runs locally; pulling repository updates does not replace the model file. See the [release guide](ASTRA_RELEASE.md) for preview behavior and verification details.
 
 The notes below describe the original Qwen2.5 feasibility checkpoint and historical baseline; current behavior and limits are documented in the release guide.
 
@@ -18,7 +28,7 @@ The desktop supports model drafting, manual note composition, editing an existin
 
 ## Use it
 
-The release binaries, local model and runtime are already configured. From this project directory in PowerShell:
+These historical examples assume the release binaries, model and runtime are already configured on the local workstation. From the project directory in PowerShell:
 
 ```powershell
 .\runtime.ps1 infer my-checklist 'Write a short checklist for preparing a project backup.'
