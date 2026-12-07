@@ -1,6 +1,14 @@
-# Astra development and preserved 0.2.2 preview
+# Astra
 
-**The eight-capability MVP is incomplete.** The new [0.3.0 development candidate](ASTRA_0_3_CANDIDATE.md) implements all eight capability adapters and has additional software acceptance evidence. It has not replaced the installed preview. See [the current capability audit](ASTRA_CAPABILITY_AUDIT.md) for implementation scope, verification and remaining work. References below to earlier MVP checkpoints describe the historical notes-only scope.
+A local-first Windows AI assistant that runs on your device and asks for approval before it acts.
+
+## Project status
+
+**Works today in the 0.2.2 preview:** Select a verified local model, draft notes without cloud inference, approve proposed file writes, and search saved notes after restarting.
+
+**Still in development:** The [0.3.0 candidate](ASTRA_0_3_CANDIDATE.md) expands the toolset, including project work and scheduled routines. The full MVP and clean-machine installer acceptance are not complete. See the [capability audit](ASTRA_CAPABILITY_AUDIT.md) for what has actually been tested.
+
+**Source license:** No project-wide license is published here yet. Public access to the source does not grant permission to redistribute it.
 
 ## Screenshots
 
