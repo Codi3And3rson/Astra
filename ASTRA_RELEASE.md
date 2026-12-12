@@ -2,7 +2,7 @@
 
 **The eight-capability MVP is incomplete.** The new [0.3.0 development candidate](ASTRA_0_3_CANDIDATE.md) implements all eight capability adapters and has additional software acceptance evidence. It has not replaced the installed preview. See [the current capability audit](ASTRA_CAPABILITY_AUDIT.md) for implementation scope, verification and remaining work. References below to earlier MVP checkpoints describe the historical notes-only scope.
 
-Install `dist/Astra-0.2.2-x64.msi`, then open **Astra** from the Start menu. Windows 11 x64 is required. The MSI is a local preview build, not Authenticode-signed; it has no publisher certificate or established SmartScreen reputation.
+If you built the preview MSI locally, install it and open **Astra** from the Start menu. The repository does not include the installer. Windows 11 x64 is required. The MSI is a local preview build, not Authenticode-signed; it has no publisher certificate or established SmartScreen reputation.
 
 ## Included and stored separately
 
@@ -10,7 +10,7 @@ The per-user MSI installs under `%LOCALAPPDATA%\Programs\Astra` by default. It i
 
 No GGUF weights are in the MSI. On first launch the app initializes its ledger and checks AppContainer isolation automatically. In Settings, use **Browse…** to choose the verified `Qwen3.5-9B-Q4_K_M.gguf`, then **Verify and use local model**. A wrong checksum is rejected. A separate validation runtime checks isolation and completes a bounded inference before the active configuration changes. There is no background model download or silent model substitution.
 
-Download the supported file from the [pinned Unsloth release](https://huggingface.co/unsloth/Qwen3.5-9B-GGUF/blob/3885219b6810b007914f3a7950a8d1b469d598a5/Qwen3.5-9B-Q4_K_M.gguf). On this development workstation it is already downloaded and selected. Other GGUFs are deliberately rejected by this release's built-in enrollment UI.
+Download the supported file from the [pinned Unsloth release](https://huggingface.co/unsloth/Qwen3.5-9B-GGUF/blob/3885219b6810b007914f3a7950a8d1b469d598a5/Qwen3.5-9B-Q4_K_M.gguf). Other GGUFs are deliberately rejected by this release's built-in enrollment UI.
 
 Persistent tasks, approvals, receipts, outputs, and memory are in `%LOCALAPPDATA%\Astra\.runtime`. Appearance preferences remain in the existing `local.adaptive.desktop` WebView profile, retaining compatibility with the earlier desktop. Installer upgrades and repairs do not replace these stores. Uninstallation removes installed application files, shortcuts, and the runtime's AppContainer profiles/read grants; it preserves notes, configuration, logs, appearance preferences, and externally selected model files. Reinstall restores the restricted worker and re-verifies isolation.
 

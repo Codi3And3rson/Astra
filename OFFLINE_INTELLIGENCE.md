@@ -28,7 +28,7 @@ no arbitrary SQL or Python evaluation.
 ## Provision separately from the offline build
 
 ```
-python tools/prepare_intelligence.py --destination C:\Users\Andersons\AstraLocal\capabilities\intelligence-v1
+python tools/prepare_intelligence.py --destination "$env:USERPROFILE\AstraLocal\capabilities\intelligence-v1"
 ```
 
 This explicit online preparation obtains CPython's embeddable Windows runtime,
@@ -51,7 +51,7 @@ With matching candidate broker and worker binaries, initialize a synthetic
 runtime and run its ordinary `check-isolation`, then:
 
 ```
-adaptive-runtime --root SYNTHETIC_ROOT configure-intelligence C:\Users\Andersons\AstraLocal\capabilities\intelligence-v1\manifest.json
+adaptive-runtime --root SYNTHETIC_ROOT configure-intelligence "$env:USERPROFILE\AstraLocal\capabilities\intelligence-v1\manifest.json"
 adaptive-runtime --root SYNTHETIC_ROOT intelligence-status
 adaptive-runtime --root SYNTHETIC_ROOT tool-propose derive intelligence "{\"operation\":\"math\",\"data\":{\"expression\":\"x**3\",\"operation\":\"differentiate\"}}"
 adaptive-runtime --root SYNTHETIC_ROOT approve derive

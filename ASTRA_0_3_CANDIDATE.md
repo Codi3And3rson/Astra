@@ -39,8 +39,8 @@ Candidate MSI SHA-256: `0d32f60ed043fcd1f688e82de633057d9650a82172e384aac076988f
 
 Native regression fixes also preserve the ledger sandbox identity across Windows path aliases, show errors inside modal dialogs, scope endpoint history by adapter, refresh revoked/failed operations, order recent activity chronologically, select correct adapter defaults, and keep the composer visible at the minimum client size with 120% scale. The runtime retains its established profile name in ledger metadata; existing ledgers adopt the identity used on their first open with this build. Installed startup revalidates isolation and model grants after binary changes.
 
-Current gate-by-gate status and exact equipment/actions/evidence: [Acceptance matrix](ASTRA_ACCEPTANCE_MATRIX.md). The 2026-11-09 preflight found the owner-confirmed Pi but SSH authentication is blocked; fresh BLE retries failed despite the earlier successful physical read. Clean Windows and human-native checks remain blocked on a disposable target/operator.
+Clean Windows and full manual acceptance remain unverified. A prior physical BLE read succeeded, but later retries failed.
 
-Physical LAN follow-up: actual authorized Pi GET `/health.json` now passed through the candidate broker, with method/path denials, revocation and durable matching response evidence. Cancellation raced a fast response and remains unverified; authenticated writes and outage recovery remain open. See [Physical LAN acceptance](PHYSICAL_LAN_ACCEPTANCE.md). The earlier SSH blocker is historical; the owner reports SSH now works.
+Physical LAN follow-up: actual authorized Pi GET `/health.json` now passed through the candidate broker, with method/path denials, revocation and durable matching response evidence. Cancellation raced a fast response and remains unverified; authenticated writes and outage recovery remain open.
 
-A later endpoint-scoped TLS development candidate is staged separately in `.checkpoints/tls-candidate/dist` (original `dist` MSI preserved). Its hashes and passed local regressions are in `evidence/tls-candidate-summary.json`; deployment instructions are in `PI_HTTPS_ACCEPTANCE_RUNBOOK.md`. No physical HTTPS acceptance is claimed.
+A separate endpoint-scoped TLS candidate passed local regressions. Physical HTTPS acceptance is not claimed.

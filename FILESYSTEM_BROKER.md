@@ -57,7 +57,7 @@ backup and verified unchanged receipts/knowledge are recorded in
 `AstraLocal/snapshots/filesystem-task-archive-1794599765408837600`.
 
 Native review observed the exact requested sentence produce `create_directory`
-and display `C:\Users\Andersons\Desktop\new project` with executor
+and display `<approved-root>\new project` with executor
 `scoped-filesystem-broker` in both the task page and native owner dialog.
 Task: `terminal-1794617009164241400` (the legacy ID prefix is not the executor).
 Digest: `75b6440c73049a99724cfbcf30d2fccbc284730df72b6d94a9ae407633095e3d`.

@@ -1,9 +1,6 @@
 # Native offline image creation
 
-Status: core workflow device-verified. See `NATIVE_IMAGES_ACCEPTANCE.md` for the exact packages, measurements, evidence and limitations. Promotion remains a separate explicit operation.
-The installed Astra, selected release and daily ledger are unchanged.
-SDXL and GGUF FLUX extension details and device evidence are in
-[NATIVE_IMAGE_ARCHITECTURES.md](NATIVE_IMAGE_ARCHITECTURES.md).
+Status: Core image workflow was verified on a development device; promotion remains a separate explicit operation.
 
 ## Isolation and storage
 
