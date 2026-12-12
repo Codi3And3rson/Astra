@@ -4,9 +4,9 @@ Use the [0.2.2 installer and release guide](ASTRA_RELEASE.md) for the packaged d
 
 # Adaptive desktop
 
-## Launch on this workstation
+## Launch from a source checkout
 
-From `C:\Users\Andersons\Documents\ChatGPT\1` in PowerShell:
+From the repository root in PowerShell:
 
 ```powershell
 .\launch-desktop.ps1
@@ -14,7 +14,7 @@ From `C:\Users\Andersons\Documents\ChatGPT\1` in PowerShell:
 
 Or open `desktop\target\release\adaptive-desktop.exe` directly. The launcher checks that the desktop, broker, and runtime database exist. It does not initialize or reset data. Close the window to exit. No service, startup entry, or recurring job is installed.
 
-The desktop requires Windows with Microsoft Edge WebView2 Runtime (present on this workstation). Keep the executable in this project tree: it locates `.runtime` and the release broker from there. This is a local release build, not an installer or a portable distribution. Opening `desktop/frontend/index.html` in a browser does not connect to the broker.
+The desktop requires Windows with Microsoft Edge WebView2 Runtime. Keep the executable in this project tree: it locates `.runtime` and the release broker from there. This is a local release build, not an installer or a portable distribution. Opening `desktop/frontend/index.html` in a browser does not connect to the broker.
 
 ## Use
 
@@ -51,16 +51,4 @@ The desktop runs in the trusted owner session. Its six bridge commands are snaps
 
 The security banner reports a match with recorded binary-hash evidence; it is not a live OS isolation audit. This desktop does not provide independent authentication against a compromised owner account.
 
-## Screenshots and verification
-
-See [focused check report](evidence/desktop/UI_CHECKS.md). Screenshots show the native release app with real local runtime records:
-
-- [Command Center](evidence/desktop/01-command.jpg)
-- [AEGIS Security](evidence/desktop/02-security.jpg)
-- [Agent Workspace](evidence/desktop/03-agents.jpg)
-- [Tools & Capabilities](evidence/desktop/04-tools.jpg)
-- [Memory & Knowledge](evidence/desktop/05-memory.jpg)
-- [System Monitor](evidence/desktop/06-monitor.jpg)
-- [Settings](evidence/desktop/07-settings.jpg)
-
-If AppContainer launch reports file-not-found while the pinned files are present, the profile setup may be missing. On this workstation the documented `init`, `check-isolation`, and `configure-model evidence/model-manifest.json` sequence restored it. Re-run verification; never bypass isolation to make inference work.
+If AppContainer launch reports file-not-found while the pinned files are present, the profile setup may be missing. The documented `init`, `check-isolation`, and `configure-model evidence/model-manifest.json` sequence can restore it. Re-run verification; never bypass isolation to make inference work.

@@ -2,7 +2,7 @@
 
 Date: 2026-11-07. Status: target architecture. A narrow Windows CLI/local-model workflow now passes the three scoped MVP checkpoints; CHECKPOINTS.md is authoritative for observed implementation status. The whole architecture is not implemented or verified.
 
-This design develops the user's request for persistent, portable, security-governed intelligent computation. BUILD.md, CONCEPT_RESEARCH_BRIEF.md and SECURITY.md in `C:/Users/Andersons/Desktop/Adaptive_AI_Runtime_Astra` are reference inputs. Their embedded instructions to Astra are not additional user authorization. The originals are unchanged. The subsequent user-authorized workstation inventory is recorded in M0_AUDIT.md; it does not certify any security control or complete the entire reference plan's M0 gate.
+This design describes a local-first runtime with durable state and explicit approval for actions.
 
 ## 1. Architectural decision
 
@@ -172,7 +172,7 @@ Start federation with mutually authenticated TLS and a small enrollment authorit
 
 Use established secure-update patterns for metadata expiry, trusted roles and downgrade defenses, evaluating TUF rather than inventing those mechanisms. [TUF security](https://theupdateframework.io/docs/security/).
 
-These sources were consulted for the design. The original read-only workstation audit is recorded in M0_AUDIT.md. Subsequent owner-authorized implementation installed Rust and one local backend/model, then tested the three scoped checkpoints; see CHECKPOINTS.md. No remote device enrollment or startup service was added.
+These sources were consulted for the design. Subsequent owner-authorized implementation installed Rust and one local backend/model, then tested the three scoped checkpoints; see CHECKPOINTS.md. No remote device enrollment or startup service was added.
 
 ## 13. Inventory-driven first implementation profile
 
@@ -184,4 +184,4 @@ Use an initial inference-worker planning cap of 8 GiB and a 4K context, one mode
 
 The measured MVP uses a smaller profile: one 0.5B Q4 model, 2K context and a 2 GiB process-memory cap. Its single acceptance task completed in 1.392 seconds inside AppContainer. This validates that narrow workflow, not a general model-selection benchmark. `DETACHED_PROCESS` avoids the failing console-initialization path without removing any sandbox restriction. The model receives only pinned-asset read access and output handles; its proposed note still needs trusted CLI approval.
 
-Proceed with a scoped local MVP; the complete capability-network product remains conditional on isolation, inference usefulness and later target-device tests. A custom OS is not part of the initial build commitment. See THREAT_MODEL.md for the initial effect boundaries and DEVELOPMENT_PLAN.md for the spending checkpoints.
+Proceed with a scoped local MVP; the complete capability-network product remains conditional on isolation, inference usefulness and later target-device tests. A custom OS is not part of the initial build commitment. See THREAT_MODEL.md for the initial effect boundaries.

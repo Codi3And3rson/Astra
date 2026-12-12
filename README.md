@@ -2,7 +2,7 @@
 
 **The eight-capability MVP is incomplete.** The new [0.3.0 development candidate](ASTRA_0_3_CANDIDATE.md) implements all eight capability adapters and has additional software acceptance evidence. It has not replaced the installed preview. See [the current capability audit](ASTRA_CAPABILITY_AUDIT.md) for implementation scope, verification and remaining work. References below to earlier MVP checkpoints describe the historical notes-only scope.
 
-Install [Astra 0.2.2](dist/Astra-0.2.2-x64.msi) and launch it from the Start menu. See [release guide and verification status](ASTRA_RELEASE.md) for local model selection, cancellation, installer lifecycle, dependencies, and measured CPU/Vulkan results. Qwen3.5-9B Q4_K_M is now the primary CPU model; the earlier Qwen2.5 model remains available for explicit rollback.
+Astra 0.2.2 is a Windows preview; this branch does not include an installer. See [release guide and verification status](ASTRA_RELEASE.md) for local model selection, cancellation, installer lifecycle, dependencies, and measured CPU/Vulkan results. Qwen3.5-9B Q4_K_M is now the primary CPU model; the earlier Qwen2.5 model remains available for explicit rollback.
 
 The notes below describe the original Qwen2.5 feasibility checkpoint and historical baseline; current behavior and limits are documented in the release guide.
 
